@@ -26,6 +26,12 @@
 
 - php[版本]-imagick
 
+## 运行测试
+
+- `composer test` 或 `php artisan test --filter=测试名称` 默认使用 SQLite 内存库，普通测试无需覆盖率扩展。
+- Redis 锁、打卡和幂等测试需要本地 Redis。默认使用 `127.0.0.1:6379` 的 DB 15，可通过 `REDIS_PORT` 或 `REDIS_URL` 指向独立测试实例。
+- CI 使用 PostgreSQL 18 和 Redis 7。通过 `composer test:coverage` 单独生成覆盖率报告。
+
 ## 部署
 
 - 生产环境部署使用 Deployer，完整步骤见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)

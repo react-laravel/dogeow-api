@@ -88,8 +88,8 @@ class Item extends Model
     public function scopeSearch(Builder $builder, string $query): Builder
     {
         return $builder->where(function ($q) use ($query) {
-            $q->where('name', 'like', "%{$query}%")
-                ->orWhere('description', 'like', "%{$query}%");
+            $q->whereLike('name', "%{$query}%")
+                ->orWhereLike('description', "%{$query}%");
         });
     }
 
@@ -202,10 +202,13 @@ class Item extends Model
      */
     public function addRelation(int $relatedItemId, string $type = 'related', ?string $description = null): void
     {
-        $this->relatedItems()->attach($relatedItemId, [
-            'relation_type' => $type,
-            'description' => $description,
-        ]);
+        // 单项失败时回滚到保存点，让调用方能在同一事务中继续处理其余关联。
+        $this->getConnection()->transaction(function () use ($relatedItemId, $type, $description) {
+            $this->relatedItems()->attach($relatedItemId, [
+                'relation_type' => $type,
+                'description' => $description,
+            ]);
+        });
     }
 
     /**

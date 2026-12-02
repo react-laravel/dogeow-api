@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\Note;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Note\NoteCategoryRequest;
+use App\Models\Note\Note;
 use App\Models\Note\NoteCategory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class NoteCategoryController extends Controller
 {
@@ -69,8 +71,12 @@ class NoteCategoryController extends Controller
         $category = NoteCategory::where('user_id', Auth::id())
             ->findOrFail($id);
 
-        // 分类下的笔记会自动设置分类为 null(由于外键约束 nullOnDelete)
-        $category->delete();
+        DB::transaction(function () use ($category) {
+            // 应用层清除分类引用，包含日后可能恢复的软删除笔记。
+            Note::withTrashed()->where('note_category_id', $category->id)
+                ->toBase()->update(['note_category_id' => null]);
+            $category->delete();
+        });
 
         return response()->json(null, 204);
     }

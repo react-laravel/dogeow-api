@@ -431,7 +431,10 @@ class TriggerKnowledgeIndexBuildJobTest extends TestCase
 
     public function test_job_can_be_dispatched(): void
     {
-        config(['services.knowledge.build_index_url' => 'https://dispatch-test.example']);
+        config([
+            'cache.default' => 'array',
+            'services.knowledge.build_index_url' => 'https://dispatch-test.example',
+        ]);
         Http::fake(['https://dispatch-test.example' => Http::response([], 200)]);
         Event::fake();
 

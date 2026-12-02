@@ -151,10 +151,12 @@ class Note extends Model
         $originalSlug = $slug;
         $counter = 1;
 
-        while (static::where('slug', $slug)
+        // 软删除的笔记仍占用数据库中的唯一键。
+        while (static::withTrashed()->where('slug', $slug)
             ->when($excludeId, fn ($query) => $query->where('id', '!=', $excludeId))
             ->exists()) {
-            $slug = $originalSlug . '-' . $counter;
+            $suffix = '-' . $counter;
+            $slug = mb_substr($originalSlug, 0, 255 - strlen($suffix)) . $suffix;
             $counter++;
         }
 

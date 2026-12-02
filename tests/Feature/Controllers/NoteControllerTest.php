@@ -292,6 +292,19 @@ class NoteControllerTest extends TestCase
         $this->assertStringContainsString('new-wiki-title', (string) $updated->slug);
     }
 
+    public function test_create_wiki_note_skips_reserved_slug_and_limits_suffix_length(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        Auth::login($admin);
+        $title = str_repeat('长', 255);
+        $deletedNote = Note::factory()->create(['user_id' => $admin->id, 'is_wiki' => true, 'slug' => $title]);
+        $deletedNote->delete();
+
+        $this->postJson('/api/notes', ['title' => $title, 'is_wiki' => true])
+            ->assertCreated()
+            ->assertJsonPath('data.slug', str_repeat('长', 253) . '-1');
+    }
+
     public function test_non_owner_cannot_update_wiki_note()
     {
         $owner = User::factory()->create();

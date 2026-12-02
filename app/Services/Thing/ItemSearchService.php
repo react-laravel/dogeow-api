@@ -18,25 +18,24 @@ class ItemSearchService
         return Item::with($relations)
             ->where(function ($q) use ($searchTerm) {
                 // 搜索名称和描述
-                $q->where('name', 'like', "%{$searchTerm}%")
-                    ->orWhere('description', 'like', "%{$searchTerm}%")
+                $q->search($searchTerm)
                   // 搜索分类名称
                     ->orWhereHas('category', function ($subQ) use ($searchTerm) {
-                        $subQ->where('name', 'like', "%{$searchTerm}%");
+                        $subQ->whereLike('name', "%{$searchTerm}%");
                     })
                   // 搜索标签名称
                     ->orWhereHas('tags', function ($subQ) use ($searchTerm) {
-                        $subQ->where('name', 'like', "%{$searchTerm}%");
+                        $subQ->whereLike('name', "%{$searchTerm}%");
                     })
                   // 搜索位置信息
                     ->orWhereHas('spot', function ($subQ) use ($searchTerm) {
-                        $subQ->where('name', 'like', "%{$searchTerm}%");
+                        $subQ->whereLike('name', "%{$searchTerm}%");
                     })
                     ->orWhereHas('spot.room', function ($subQ) use ($searchTerm) {
-                        $subQ->where('name', 'like', "%{$searchTerm}%");
+                        $subQ->whereLike('name', "%{$searchTerm}%");
                     })
                     ->orWhereHas('spot.room.area', function ($subQ) use ($searchTerm) {
-                        $subQ->where('name', 'like', "%{$searchTerm}%");
+                        $subQ->whereLike('name', "%{$searchTerm}%");
                     });
             });
     }
@@ -94,7 +93,7 @@ class ItemSearchService
 
         return DB::table('thing_search_history')
             ->select('search_term', DB::raw('COUNT(*) as count'), DB::raw('MAX(created_at) as last_created'))
-            ->where('search_term', 'like', "%{$query}%")
+            ->whereLike('search_term', "%{$query}%")
             ->when(Auth::check(), function ($q) {
                 return $q->where('user_id', Auth::id());
             })

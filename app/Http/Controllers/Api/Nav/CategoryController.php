@@ -30,7 +30,7 @@ class CategoryController extends Controller
         $categories = $query->with(['items' => function ($itemQuery) use ($request) {
             if ($request->has('filter') && isset($request->input('filter')['name'])) {
                 $name = $request->input('filter')['name'];
-                $itemQuery->where('name', 'like', '%' . $name . '%');
+                $itemQuery->whereLike('name', '%' . $name . '%');
             }
         }])
             ->orderBy('sort_order')

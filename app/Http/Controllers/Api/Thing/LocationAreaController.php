@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Thing\LocationRequest;
 use App\Models\Thing\Area;
 use App\Models\Thing\Room;
+use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class LocationAreaController extends Controller
 {
@@ -122,12 +124,20 @@ class LocationAreaController extends Controller
             return $error;
         }
 
-        // 清除其他默认区域
-        Area::where('user_id', Auth::id())->update(['is_default' => false]);
+        $area = DB::transaction(function () use ($area) {
+            // 同一用户的默认区域变更必须串行执行，即使当前没有默认项。
+            User::query()->lockForUpdate()->findOrFail($area->user_id);
+            $currentArea = Area::query()->lockForUpdate()->findOrFail($area->id);
 
-        // 设置新的默认区域
-        $area->is_default = true;
-        $area->save();
+            Area::where('user_id', $currentArea->user_id)
+                ->whereKeyNot($currentArea->id)
+                ->where('is_default', true)
+                ->update(['is_default' => false]);
+
+            $currentArea->update(['is_default' => true]);
+
+            return $currentArea;
+        });
 
         return $this->success(['area' => $area], '默认区域设置成功');
     }

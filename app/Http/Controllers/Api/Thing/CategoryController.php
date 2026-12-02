@@ -23,6 +23,7 @@ class CategoryController extends Controller
                 'children' => fn ($query) => $query->withCount('items'),
             ])
             ->withCount('items')
+            ->orderByRaw('CASE WHEN parent_id IS NULL THEN 0 ELSE 1 END')
             ->orderBy('parent_id', 'asc')
             ->orderBy('name', 'asc')
             ->get();

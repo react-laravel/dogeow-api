@@ -1,12 +1,14 @@
 # PHP 代码覆盖率检查
 
-本项目要求 **100% 的代码覆盖率**，确保所有代码都经过测试。
+覆盖率检查默认要求 **80% 语句覆盖率**。
 
-## 确保已安装 Xdebug 扩展
+## 安装覆盖率扩展
+
+本地可使用 Xdebug 或 PCOV，CI 使用 PCOV。
 
 ```bash
-# 检查 Xdebug 是否已安装
-php -m | grep xdebug
+# 检查是否安装了覆盖率扩展
+php -m | grep -Ei 'xdebug|pcov'
 ```
 
 ## 快速开始
@@ -18,7 +20,7 @@ php -m | grep xdebug
 composer run test:coverage
 ```
 
-### 2. 检查覆盖率是否达到 100%
+### 2. 检查覆盖率是否达到 80%
 
 ```bash
 # 检查覆盖率要求
@@ -51,9 +53,8 @@ open coverage/html/index.html
 
 项目已配置 GitHub Actions 来自动检查覆盖率：
 
-- 每次推送到 `main` 或 `develop` 分支时会自动运行
-- 每次创建 Pull Request 时会自动运行
-- 如果覆盖率低于 100%，CI 会失败
+- 推送到 `main` 或 `develop` 时，运行静态分析和测试，并生成覆盖率报告。语句覆盖率低于 80% 时工作流失败。
+- 以 `main` 或 `develop` 为目标的 Pull Request 运行静态分析和测试。
 
 ## 覆盖率检查脚本
 
@@ -63,8 +64,7 @@ open coverage/html/index.html
 2. 解析覆盖率数据
 3. 计算总体覆盖率
 4. 显示详细的覆盖率信息
-5. 列出未完全覆盖的文件
-6. 如果覆盖率低于 100%，脚本会失败
+5. 如果语句覆盖率低于阈值，脚本会失败
 
 ## 排除的文件
 
@@ -77,7 +77,7 @@ open coverage/html/index.html
 
 ## 提高覆盖率
 
-如果覆盖率未达到 100%：
+如果覆盖率未达到阈值：
 
 1. 查看覆盖率报告，找出未覆盖的代码
 2. 为未覆盖的代码编写测试

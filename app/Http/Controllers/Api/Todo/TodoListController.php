@@ -7,9 +7,11 @@ use App\Http\Requests\Todo\ReorderTodoTasksRequest;
 use App\Http\Requests\Todo\TodoListRequest;
 use App\Http\Requests\Todo\TodoTaskRequest;
 use App\Models\Todo\TodoList;
-use App\Models\Todo\TodoTask;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class TodoListController extends Controller
 {
@@ -21,6 +23,7 @@ class TodoListController extends Controller
         $lists = TodoList::with('tasks')
             ->where('user_id', $this->getCurrentUserId())
             ->orderBy('position')
+            ->orderBy('id')
             ->get();
 
         return response()->json($lists);
@@ -71,11 +74,12 @@ class TodoListController extends Controller
      */
     public function destroy(string $id): JsonResponse
     {
-        $list = $this->findUserList($id);
-        TodoTask::where('todo_list_id', $list->id)->delete();
-        $list->delete();
+        return $this->withLockedList($id, function (TodoList $list) {
+            $list->tasks()->reorder()->delete();
+            $list->delete();
 
-        return response()->json([], 204);
+            return response()->json([], 204);
+        });
     }
 
     /**
@@ -83,19 +87,19 @@ class TodoListController extends Controller
      */
     public function storeTask(Request $request, string $id): JsonResponse
     {
-        $request->validate(['title' => 'required|string|max:1000']);
+        $data = $request->validate(['title' => 'required|string|max:1000']);
 
-        $list = $this->findUserList($id);
-        $maxPosition = TodoTask::where('todo_list_id', $list->id)->max('position') ?? -1;
+        return $this->withLockedList($id, function (TodoList $list) use ($data) {
+            $maxPosition = $list->tasks()->reorder()->max('position') ?? -1;
 
-        $task = TodoTask::create([
-            'todo_list_id' => $list->id,
-            'title' => $request->input('title'),
-            'is_completed' => false,
-            'position' => $maxPosition + 1,
-        ]);
+            $task = $list->tasks()->create([
+                'title' => $data['title'],
+                'is_completed' => false,
+                'position' => $maxPosition + 1,
+            ]);
 
-        return response()->json($task, 201);
+            return response()->json($task, 201);
+        });
     }
 
     /**
@@ -103,22 +107,12 @@ class TodoListController extends Controller
      */
     public function updateTask(TodoTaskRequest $request, string $listId, string $taskId): JsonResponse
     {
-        $list = $this->findUserList($listId);
-        $task = TodoTask::where('todo_list_id', $list->id)->findOrFail($taskId);
+        return $this->withLockedList($listId, function (TodoList $list) use ($request, $taskId) {
+            $task = $list->tasks()->findOrFail($taskId);
+            $task->update($request->validated());
 
-        $data = $request->validated();
-        if (array_key_exists('title', $data)) {
-            $task->title = $data['title'];
-        }
-        if (array_key_exists('is_completed', $data)) {
-            $task->is_completed = $data['is_completed'];
-        }
-        if (array_key_exists('position', $data)) {
-            $task->position = $data['position'];
-        }
-        $task->save();
-
-        return response()->json($task);
+            return response()->json($task);
+        });
     }
 
     /**
@@ -126,11 +120,11 @@ class TodoListController extends Controller
      */
     public function destroyTask(string $listId, string $taskId): JsonResponse
     {
-        $list = $this->findUserList($listId);
-        $task = TodoTask::where('todo_list_id', $list->id)->findOrFail($taskId);
-        $task->delete();
+        return $this->withLockedList($listId, function (TodoList $list) use ($taskId) {
+            $list->tasks()->findOrFail($taskId)->delete();
 
-        return response()->json([], 204);
+            return response()->json([], 204);
+        });
     }
 
     /**
@@ -138,30 +132,48 @@ class TodoListController extends Controller
      */
     public function reorderTasks(ReorderTodoTasksRequest $request, string $listId): JsonResponse
     {
-        $list = $this->findUserList($listId);
         $taskIds = $request->validated('task_ids');
 
-        foreach ($taskIds as $position => $taskId) {
-            TodoTask::where('todo_list_id', $list->id)
-                ->where('id', $taskId)
-                ->update(['position' => $position]);
-        }
+        return $this->withLockedList($listId, function (TodoList $list) use ($taskIds) {
+            $tasks = $list->tasks->keyBy('id');
+            $errors = [];
 
-        $list->load('tasks');
+            if (count($taskIds) !== $tasks->count()) {
+                $errors['task_ids'] = '任务重排时必须提交该列表中的全部任务 ID。';
+            }
 
-        return response()->json($list);
+            foreach ($taskIds as $position => $taskId) {
+                if (! $tasks->has((int) $taskId)) {
+                    $errors["task_ids.{$position}"] = '所选任务不在此列表中。';
+                }
+            }
+
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+
+            foreach ($taskIds as $position => $taskId) {
+                $tasks[(int) $taskId]->update(['position' => $position]);
+            }
+
+            return response()->json($list->load('tasks'));
+        });
+    }
+
+    private function withLockedList(string $id, Closure $callback): JsonResponse
+    {
+        return DB::transaction(function () use ($id, $callback) {
+            // 同一列表的任务变更共享一把行锁，避免重排期间增删任务。
+            $list = TodoList::where('user_id', $this->getCurrentUserId())
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            return $callback($list);
+        });
     }
 
     private function findUserList(string $id): TodoList
     {
-        $list = TodoList::find($id);
-
-        if (! $list || $list->user_id !== $this->getCurrentUserId()) {
-            throw new \Illuminate\Database\Eloquent\ModelNotFoundException(
-                'No query results for model [App\\Models\\Todo\\TodoList] ' . $id
-            );
-        }
-
-        return $list;
+        return TodoList::where('user_id', $this->getCurrentUserId())->findOrFail($id);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Controllers;
 
+use App\Models\Note\Note;
 use App\Models\Note\NoteCategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -254,6 +255,22 @@ class NoteCategoryControllerTest extends TestCase
         $response = $this->deleteJson("/api/notes/categories/{$category->id}");
 
         $response->assertStatus(404);
+    }
+
+    public function test_destroy_clears_category_from_active_and_deleted_notes(): void
+    {
+        $category = NoteCategory::factory()->create(['user_id' => $this->user->id]);
+        $notes = Note::factory()->count(2)->create([
+            'user_id' => $this->user->id,
+            'note_category_id' => $category->id,
+        ]);
+        $notes[1]->delete();
+
+        $this->deleteJson("/api/notes/categories/{$category->id}")->assertNoContent();
+
+        $this->assertDatabaseHas('notes', ['id' => $notes[0]->id, 'note_category_id' => null]);
+        $this->assertDatabaseHas('notes', ['id' => $notes[1]->id, 'note_category_id' => null]);
+        $this->assertSoftDeleted($notes[1]);
     }
 
     public function test_index_orders_by_name_asc()

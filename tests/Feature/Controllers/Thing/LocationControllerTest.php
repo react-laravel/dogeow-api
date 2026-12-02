@@ -198,6 +198,19 @@ class LocationControllerTest extends TestCase
             ->assertJson(['message' => '无权设置此区域为默认']);
     }
 
+    public function test_setting_the_same_default_area_keeps_it_selected(): void
+    {
+        $area = Area::factory()->create(['user_id' => $this->user->id, 'is_default' => true]);
+        $otherDefault = Area::factory()->create(['user_id' => $this->otherUser->id, 'is_default' => true]);
+
+        $this->postJson("/api/areas/{$area->id}/set-default")
+            ->assertOk()
+            ->assertJsonPath('data.area.is_default', true);
+
+        $this->assertTrue($area->refresh()->is_default);
+        $this->assertTrue($otherDefault->refresh()->is_default);
+    }
+
     // ==================== Room Tests ====================
 
     public function test_room_index_returns_user_rooms()

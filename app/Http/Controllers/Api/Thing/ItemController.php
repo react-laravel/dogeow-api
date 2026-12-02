@@ -12,6 +12,7 @@ use App\Models\Thing\Item;
 use App\Models\Thing\ItemCategory;
 use App\Services\Thing\ItemService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -51,9 +52,9 @@ class ItemController extends Controller
     private function getAllowedFilters(): array
     {
         return [
-            AllowedFilter::callback('name', fn ($query, $value) => $query->where('name', 'like', "%{$value}%")),
+            AllowedFilter::callback('name', fn ($query, $value) => $query->whereLike('name', "%{$value}%")),
 
-            AllowedFilter::callback('description', fn ($query, $value) => $query->where('description', 'like', "%{$value}%")),
+            AllowedFilter::callback('description', fn ($query, $value) => $query->whereLike('description', "%{$value}%")),
 
             AllowedFilter::callback('status', fn ($query, $value) => $value !== 'all' ? $query->where('status', $value) : $query),
 
@@ -215,11 +216,9 @@ class ItemController extends Controller
             return ApiResponse::created([
                 'relations' => $item->relatedItems()->with(self::ITEM_RELATIONS)->get(),
             ], '关联添加成功');
+        } catch (UniqueConstraintViolationException) {
+            return ApiResponse::error('该关联已存在');
         } catch (\Throwable $e) {
-            if ($this->isDuplicateRelationException($e)) {
-                return ApiResponse::error('该关联已存在');
-            }
-
             Log::error('添加物品关联失败', [
                 'item_id' => $item->id,
                 'related_item_id' => $relatedItemId,
@@ -311,7 +310,7 @@ class ItemController extends Controller
 
                 $errors[] = [
                     'related_item_id' => $relatedItemId,
-                    'error' => $this->isDuplicateRelationException($e) ? '该关联已存在' : '添加关联失败',
+                    'error' => $e instanceof UniqueConstraintViolationException ? '该关联已存在' : '添加关联失败',
                 ];
             }
         }
@@ -373,13 +372,5 @@ class ItemController extends Controller
     private function getRequestLimit(Request $request, int $default = 10): int
     {
         return (int) $request->input('limit', $default);
-    }
-
-    private function isDuplicateRelationException(\Throwable $exception): bool
-    {
-        $message = $exception->getMessage();
-
-        return str_contains($message, 'Duplicate entry')
-            || str_contains($message, 'UNIQUE constraint failed');
     }
 }

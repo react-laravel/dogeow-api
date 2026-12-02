@@ -88,8 +88,7 @@
         "test:coverage-full": [
             "@test:coverage",
             "@test:coverage-check"
-        ],
-        "test:fix": "php scripts/fix-tests.php"
+        ]
     },
     "extra": {
         "laravel": {

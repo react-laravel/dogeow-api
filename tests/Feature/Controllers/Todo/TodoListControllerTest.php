@@ -34,6 +34,7 @@ class TodoListControllerTest extends TestCase
         ]);
 
         $response->assertOk();
+        $this->assertSame([$taskC->id, $taskA->id, $taskB->id], array_column($response->json('tasks'), 'id'));
 
         $this->assertDatabaseHas('todo_tasks', ['id' => $taskC->id, 'position' => 0]);
         $this->assertDatabaseHas('todo_tasks', ['id' => $taskA->id, 'position' => 1]);
@@ -117,6 +118,45 @@ class TodoListControllerTest extends TestCase
         $this->assertDatabaseHas('todo_tasks', ['id' => $taskA->id, 'position' => 0]);
         $this->assertDatabaseHas('todo_tasks', ['id' => $taskB->id, 'position' => 1]);
         $this->assertDatabaseHas('todo_tasks', ['id' => $taskC->id, 'position' => 2]);
+    }
+
+    public function test_reorder_tasks_rejects_sparse_positions(): void
+    {
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $list = TodoList::query()->create(['user_id' => $user->id, 'name' => 'Work']);
+        $task = $this->createTask($list, 'Task', 0);
+
+        $this->putJson("/api/todos/{$list->id}/tasks/reorder", ['task_ids' => [5 => $task->id]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('task_ids');
+
+        $this->assertSame(0, $task->refresh()->position);
+    }
+
+    public function test_task_writes_and_list_deletion_keep_list_membership_consistent(): void
+    {
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $list = TodoList::query()->create(['user_id' => $user->id, 'name' => 'Work']);
+        $first = $this->createTask($list, 'First', 2);
+        $longTitle = str_repeat('任', 1000);
+
+        $created = $this->postJson("/api/todos/{$list->id}/tasks", ['title' => $longTitle])
+            ->assertCreated()
+            ->assertJsonPath('title', $longTitle)
+            ->assertJsonPath('position', 3);
+        $secondId = $created->json('id');
+
+        $this->patchJson("/api/todos/{$list->id}/tasks/{$secondId}", ['is_completed' => true])
+            ->assertOk()
+            ->assertJsonPath('is_completed', true);
+        $this->deleteJson("/api/todos/{$list->id}/tasks/{$first->id}")->assertNoContent();
+        $this->assertModelMissing($first);
+
+        $this->deleteJson("/api/todos/{$list->id}")->assertNoContent();
+        $this->assertModelMissing($list);
+        $this->assertDatabaseMissing('todo_tasks', ['id' => $secondId]);
     }
 
     private function createTask(TodoList $list, string $title, int $position): TodoTask

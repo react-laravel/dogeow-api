@@ -35,6 +35,6 @@ class TodoList extends Model
 
     public function tasks(): HasMany
     {
-        return $this->hasMany(TodoTask::class, 'todo_list_id')->orderBy('position');
+        return $this->hasMany(TodoTask::class, 'todo_list_id')->orderBy('position')->orderBy('id');
     }
 }

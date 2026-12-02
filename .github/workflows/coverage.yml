@@ -10,26 +10,28 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     env:
-      DB_CONNECTION: mysql
+      DB_CONNECTION: pgsql
       DB_HOST: 127.0.0.1
-      DB_PORT: 3306
+      DB_PORT: 5432
       DB_DATABASE: laravel_test
-      DB_USERNAME: root
+      DB_USERNAME: laravel_test
       DB_PASSWORD: password
+      CACHE_STORE: redis
       REDIS_CLIENT: predis
       REDIS_HOST: 127.0.0.1
       REDIS_PASSWORD: null
       REDIS_PORT: 6379
 
     services:
-      mysql:
-        image: mysql:8.0
+      postgres:
+        image: postgres:18
         env:
-          MYSQL_ROOT_PASSWORD: password
-          MYSQL_DATABASE: laravel_test
+          POSTGRES_USER: laravel_test
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: laravel_test
         ports:
-          - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+          - 5432:5432
+        options: --health-cmd="pg_isready -U laravel_test -d laravel_test" --health-interval=10s --health-timeout=5s --health-retries=3
       redis:
         image: redis:7-alpine
         ports:
@@ -45,7 +47,7 @@ jobs:
       uses: shivammathur/setup-php@v2
       with:
           php-version: '8.4'
-          extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, dom, filter, gd, json, pdo, fileinfo, bcmath, tokenizer, openssl, zip, imagick
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_pgsql, dom, filter, gd, json, pdo, fileinfo, bcmath, tokenizer, openssl, zip, imagick
           coverage: pcov
 
     - name: Copy .env
@@ -93,15 +95,9 @@ jobs:
     - name: Prepare Laravel directories
       run: |
         mkdir -p bootstrap/cache storage/framework/{sessions,views,cache} storage/logs
-        chmod -R 777 storage bootstrap/cache
 
-    - name: Generate key
-      run: php artisan key:generate
-
-    - name: Create database
-      run: |
-        mysql -h 127.0.0.1 -u root -ppassword -e "CREATE DATABASE IF NOT EXISTS laravel_test;"
-        php artisan migrate:fresh --force
+    - name: Run PHPStan
+      run: vendor/bin/phpstan analyse --memory-limit=512M --no-progress
 
     - name: Run tests
       if: github.event_name == 'pull_request'
