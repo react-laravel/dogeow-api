@@ -55,6 +55,36 @@ class ItemControllerTest extends TestCase
     }
 
     /**
+     * 测试管理员通过 Bearer token（非 session）请求 show_all 时能看到隐藏项
+     */
+    public function test_index_with_show_all_via_bearer_token_returns_hidden_items()
+    {
+        $category = Category::factory()->create();
+        $hiddenItem = Item::factory()->hidden()->create(['nav_category_id' => $category->id]);
+        $token = $this->user->createToken('test')->plainTextToken;
+
+        $response = $this->withToken($token)->getJson('/api/nav/items?show_all=1');
+
+        $response->assertStatus(200)
+            ->assertJsonFragment(['id' => $hiddenItem->id]);
+    }
+
+    /**
+     * 测试非管理员 token 请求 show_all 时仍只返回可见项
+     */
+    public function test_index_with_show_all_via_non_admin_token_hides_hidden_items()
+    {
+        $category = Category::factory()->create();
+        $hiddenItem = Item::factory()->hidden()->create(['nav_category_id' => $category->id]);
+        $token = User::factory()->create(['is_admin' => false])->createToken('test')->plainTextToken;
+
+        $response = $this->withToken($token)->getJson('/api/nav/items?show_all=1');
+
+        $response->assertStatus(200)
+            ->assertJsonMissing(['id' => $hiddenItem->id]);
+    }
+
+    /**
      * 测试按分类筛选导航项
      */
     public function test_index_filters_by_category()

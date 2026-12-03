@@ -23,8 +23,9 @@ class ItemController extends Controller
         }
 
         // show_all 仅管理员可见隐藏项；公开请求一律只返回可见项
+        // 公开路由未挂 auth:sanctum 中间件，需显式通过 sanctum guard 解析 Bearer token
         $canShowAll = $request->boolean('show_all')
-            && $request->user()?->isAdmin();
+            && $request->user('sanctum')?->isAdmin();
 
         if (! $canShowAll) {
             $query->where('is_visible', true);
