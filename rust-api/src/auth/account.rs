@@ -13,7 +13,7 @@ use super::{
 use crate::api::{invalid, legacy_timestamp, message, success};
 
 #[derive(db::FromRow, Serialize)]
-pub(super) struct User {
+pub(crate) struct User {
     pub id: i64,
     pub name: String,
     pub email: String,
@@ -306,7 +306,7 @@ async fn change_password(
     ))
 }
 
-pub(super) async fn find_user(id: i64) -> laravel::Result<Option<User>> {
+pub(crate) async fn find_user(id: i64) -> laravel::Result<Option<User>> {
     db::query!("SELECT * FROM users WHERE id = {id}")
         .select_one_as()
         .await

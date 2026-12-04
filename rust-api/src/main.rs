@@ -12,6 +12,7 @@ mod book;
 mod knowledge;
 mod nav;
 mod note;
+mod thing;
 mod todo;
 
 fn main() -> ExitCode {
@@ -60,4 +61,5 @@ fn api_routes(route: &mut Router) {
     ai_translate::routes(route);
     note::routes(route);
     book::routes(route);
+    thing::routes(route);
 }
