@@ -81,10 +81,15 @@ class FileController extends Controller
 
         $query = File::query()->where('user_id', $userId);
 
-        if ($request->has('parent_id')) {
-            $query->where('parent_id', $request->parent_id);
-        } else {
-            $query->whereNull('parent_id');
+        // scope=all 且带搜索词时在全部文件夹中搜索，否则只列当前目录
+        $searchEverywhere = $request->filled('search') && $request->input('scope') === 'all';
+
+        if (! $searchEverywhere) {
+            if ($request->has('parent_id')) {
+                $query->where('parent_id', $request->parent_id);
+            } else {
+                $query->whereNull('parent_id');
+            }
         }
 
         // 搜索

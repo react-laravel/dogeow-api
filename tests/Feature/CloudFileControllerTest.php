@@ -66,6 +66,54 @@ class CloudFileControllerTest extends TestCase
             ->assertJsonPath('1.id', $secondMatch->id);
     }
 
+    public function test_index_searches_all_folders_when_scope_is_all(): void
+    {
+        $folder = File::factory()->folder()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Photos',
+        ]);
+        $nested = File::factory()->image()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Cover Shot',
+            'parent_id' => $folder->id,
+        ]);
+        $root = File::factory()->document()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Cover Letter',
+        ]);
+        File::factory()->document()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Unrelated',
+            'parent_id' => $folder->id,
+        ]);
+        File::factory()->image()->create([
+            'user_id' => User::factory()->create()->id,
+            'name' => 'Cover Foreign',
+        ]);
+
+        $ids = collect($this->getJson('/api/cloud/files?search=Cover&scope=all')->assertOk()->json())
+            ->pluck('id')->sort()->values()->all();
+        $this->assertSame(collect([$nested->id, $root->id])->sort()->values()->all(), $ids);
+
+        // 默认仍只搜索当前目录
+        $this->getJson('/api/cloud/files?search=Cover')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.id', $root->id);
+    }
+
+    public function test_index_ignores_scope_all_without_search_and_rejects_invalid_scope(): void
+    {
+        $folder = File::factory()->folder()->create(['user_id' => $this->user->id]);
+        File::factory()->document()->create([
+            'user_id' => $this->user->id,
+            'parent_id' => $folder->id,
+        ]);
+
+        $this->getJson('/api/cloud/files?scope=all')->assertOk()->assertJsonCount(1);
+        $this->getJson('/api/cloud/files?search=x&scope=everything')->assertStatus(422);
+    }
+
     public function test_create_folder_requires_authentication(): void
     {
         // Ensure unauthenticated requests are rejected
