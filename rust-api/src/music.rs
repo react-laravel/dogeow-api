@@ -11,6 +11,9 @@ use serde_json::json;
 
 use crate::{binary, upyun};
 
+pub(crate) const CACHE_KEY: &str = "musics:upyun:/music:v2";
+pub(crate) const CACHE_TTL_SECONDS: i64 = 21600;
+
 struct Directory(PathBuf);
 
 pub fn configure(config: &mut Config, env: &Env) {
@@ -40,7 +43,7 @@ async fn index() -> laravel::Result<Response> {
     if !upyun::configured() {
         return Ok(error(StatusCode::SERVICE_UNAVAILABLE, "又拍云未配置"));
     }
-    let tracks = cache::remember("musics:upyun:/music:v2", 6.hours(), async || {
+    let tracks = cache::remember(CACHE_KEY, CACHE_TTL_SECONDS.seconds(), async || {
         let files = upyun::list("/music").await?;
         let lyrics: HashSet<_> = files
             .iter()

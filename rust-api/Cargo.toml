@@ -14,7 +14,7 @@ hex = "0.4"
 hmac = "0.13"
 httpdate = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
-laravel-rust = { version = "=0.2.0", default-features = false, features = ["database-postgres", "redis"] }
+laravel-rust = { version = "=0.2.0", default-features = false, features = ["database-postgres", "redis", "reverb"] }
 md-5 = "0.11"
 mime_guess = "2.0"
 regex = "1"

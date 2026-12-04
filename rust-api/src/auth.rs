@@ -12,7 +12,7 @@ mod github;
 mod one_time;
 mod sso;
 
-pub(crate) use account::User;
+pub(crate) use account::{User, find_user};
 pub use browser::{api_middleware, web_routes};
 
 const USER_TYPE: &str = r"App\Models\User";
@@ -53,6 +53,15 @@ pub async fn require_user(mut request: Request, next: Next) -> laravel::Result<R
     Ok(next.run(request).await)
 }
 
+#[laravel::http::middleware]
+pub async fn admin_only(request: Request, next: Next) -> laravel::Result<Response> {
+    match authenticate(&request).await?.map(|user| user.is_admin) {
+        None => Ok(message(StatusCode::UNAUTHORIZED, "Unauthenticated.")),
+        Some(false) => Ok(message(StatusCode::FORBIDDEN, "需要管理员权限")),
+        Some(true) => Ok(next.run(request).await),
+    }
+}
+
 pub async fn authenticate(request: &Request) -> laravel::Result<Option<Principal>> {
     if let Some(user) = session_user(request).await? {
         return Ok(Some(user));
@@ -61,6 +70,17 @@ pub async fn authenticate(request: &Request) -> laravel::Result<Option<Principal
     let Some((id, secret)) = bearer_token(request.headers()) else {
         return Ok(None);
     };
+    query_token(id, secret).await
+}
+
+pub(crate) async fn authenticate_token(token: &str) -> laravel::Result<Option<Principal>> {
+    let Some((id, secret)) = split_token(token) else {
+        return Ok(None);
+    };
+    query_token(id, secret).await
+}
+
+async fn query_token(id: Option<i64>, secret: &str) -> laravel::Result<Option<Principal>> {
     let digest = token_digest(secret);
     // Sanctum 与 Rust 共享同一令牌表，数据库中只存令牌摘要。
     db::query!(
@@ -101,10 +121,13 @@ fn token_digest(secret: &str) -> String {
 fn bearer_token(headers: &HeaderMap) -> Option<(Option<i64>, &str)> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("Bearer") || token.is_empty() {
+    if !scheme.eq_ignore_ascii_case("Bearer") {
         return None;
     }
+    split_token(token)
+}
 
+fn split_token(token: &str) -> Option<(Option<i64>, &str)> {
     match token.split_once('|') {
         Some((id, secret))
             if id.bytes().all(|byte| byte.is_ascii_digit()) && !secret.is_empty() =>
@@ -112,6 +135,6 @@ fn bearer_token(headers: &HeaderMap) -> Option<(Option<i64>, &str)> {
             Some((Some(id.parse().ok()?), secret))
         }
         Some(_) => None,
-        None => Some((None, token)),
+        None => (!token.is_empty()).then_some((None, token)),
     }
 }

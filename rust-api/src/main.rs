@@ -11,11 +11,14 @@ mod auth;
 mod binary;
 mod book;
 mod cloud;
+mod dashboard;
 mod knowledge;
 mod media;
 mod music;
 mod nav;
 mod note;
+mod realtime;
+mod scheduler;
 mod thing;
 mod todo;
 mod upload;
@@ -32,6 +35,7 @@ fn configure() -> ApplicationBuilder {
             note::configure(config, env);
             media::configure(config, env);
             cloud::configure(config, env);
+            dashboard::configure(config, env);
             music::configure(config, env);
             upload::configure(config, env);
             upyun::configure(config, env);
@@ -55,6 +59,7 @@ fn configure() -> ApplicationBuilder {
                 config.session.driver = SessionDriver::Memory;
             }
         })
+        .with_schedule(|schedule, _| scheduler::schedule(schedule))
         .with_routing(|routing, _| {
             routing.web(auth::web_routes).api(api_routes).health("/up");
         })
@@ -74,6 +79,8 @@ fn api_routes(route: &mut Router) {
     book::routes(route);
     upload::routes(route);
     cloud::routes(route);
+    dashboard::routes(route);
+    realtime::routes(route);
     music::routes(route);
     thing::routes(route);
 }

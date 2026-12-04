@@ -7,7 +7,7 @@ use laravel::time::civil::DateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::api::{LegacyFlag, legacy_timestamp, message};
-use crate::auth::{authenticate, session_user};
+use crate::auth::{admin_only, authenticate, session_user};
 
 mod write;
 
@@ -171,15 +171,6 @@ async fn category(Params(id): Params<String>) -> laravel::Result<Response> {
     .await?;
 
     Ok(Json(CategoryWithItems { category, items }).into_response())
-}
-
-#[laravel::http::middleware]
-async fn admin_only(request: Request, next: laravel::http::Next) -> laravel::Result<Response> {
-    match authenticate(&request).await?.map(|user| user.is_admin) {
-        None => Ok(message(StatusCode::UNAUTHORIZED, "Unauthenticated.")),
-        Some(false) => Ok(message(StatusCode::FORBIDDEN, "需要管理员权限")),
-        Some(true) => Ok(next.run(request).await),
-    }
 }
 
 async fn all_categories() -> laravel::Result<Json<Vec<CategoryWithCount>>> {
