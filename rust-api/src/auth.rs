@@ -8,8 +8,11 @@ use crate::api::message;
 
 mod account;
 mod browser;
+mod github;
+mod one_time;
+mod sso;
 
-pub use browser::{api_middleware, configure, web_routes};
+pub use browser::{api_middleware, web_routes};
 
 const USER_TYPE: &str = r"App\Models\User";
 const SESSION_USER: &str = "auth.user_id";
@@ -29,6 +32,15 @@ pub fn routes(route: &mut Router) {
         .post("/login", account::login)
         .middleware(Throttle::per_minute(5).bucket("login"));
     route.middleware(require_user).group(account::routes);
+    sso::routes(route);
+    github::routes(route);
+}
+
+pub fn configure(config: &mut laravel::config::Config, env: &laravel::config::Env) {
+    browser::configure(config, env);
+    one_time::configure(config, env);
+    sso::configure(config, env);
+    github::configure(config, env);
 }
 
 #[laravel::http::middleware]

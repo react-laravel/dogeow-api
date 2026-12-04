@@ -768,11 +768,16 @@ dependencies = [
 name = "dogeow-api"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.4.3",
  "hex",
  "laravel-rust",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
+ "url",
 ]
 
 [[package]]

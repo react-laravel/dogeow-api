@@ -25,7 +25,7 @@ jobs:
       - name: Check Rust source
         run: |
           cargo fmt --check
-          cargo clippy --locked -- -D warnings
+          cargo clippy --locked --all-targets -- -D warnings
 
       - name: Build Linux runtime
         run: |

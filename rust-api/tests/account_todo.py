@@ -20,7 +20,7 @@ class Client:
         self.origin = origin
         self.cookies = {}
 
-    def request(self, method, path, status, data=None, token=None, csrf=True):
+    def request(self, method, path, status, data=None, token=None, csrf=True, extra_headers=None):
         headers = {"Accept": "application/json"}
         if self.origin:
             headers["Origin"] = self.origin
@@ -30,6 +30,8 @@ class Client:
             headers["X-XSRF-TOKEN"] = unquote(self.cookies["XSRF-TOKEN"])
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if extra_headers:
+            headers.update(extra_headers)
         body = None
         if data is not None:
             headers["Content-Type"] = "application/json"

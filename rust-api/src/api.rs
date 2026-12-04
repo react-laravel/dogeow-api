@@ -15,6 +15,10 @@ pub fn message(status: StatusCode, detail: &str) -> Response {
     (status, Json(json!({ "message": detail }))).into_response()
 }
 
+pub fn failure(status: StatusCode, detail: &str) -> Response {
+    (status, Json(json!({ "success": false, "message": detail }))).into_response()
+}
+
 pub fn invalid(field: &str, detail: &str) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,

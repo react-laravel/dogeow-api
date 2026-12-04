@@ -2,14 +2,21 @@ use std::process::ExitCode;
 
 use laravel::config::cors::{Allowed, OriginPattern};
 use laravel::config::session::Driver as SessionDriver;
+use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::*;
 
+mod ai_translate;
 mod api;
 mod auth;
+mod knowledge;
 mod nav;
 mod todo;
 
 fn main() -> ExitCode {
+    configure().run()
+}
+
+fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_config(|config, env| {
             auth::configure(config, env);
@@ -40,11 +47,12 @@ fn main() -> ExitCode {
             middleware.api(auth::api_middleware);
             middleware.trust_proxies(["127.0.0.1", "::1"]);
         })
-        .run()
 }
 
 fn api_routes(route: &mut Router) {
     auth::routes(route);
     nav::routes(route);
     todo::routes(route);
+    knowledge::routes(route);
+    ai_translate::routes(route);
 }

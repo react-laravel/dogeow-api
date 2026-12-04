@@ -1,7 +1,7 @@
 use laravel::config::{Config, Env};
 use laravel::cookie::EncryptCookies;
 use laravel::http::middleware::PreventRequestForgery;
-use laravel::http::{MiddlewareGroup, Next, header};
+use laravel::http::{Method, MiddlewareGroup, Next, header};
 use laravel::prelude::*;
 use laravel::session::StartSession;
 
@@ -32,7 +32,9 @@ pub fn api_middleware(group: &mut MiddlewareGroup) {
 
 #[laravel::http::middleware]
 async fn stateful_cookies(mut request: Request, next: Next) -> laravel::Result<Response> {
-    if !is_first_party(&request) {
+    let github_callback =
+        request.method() == Method::GET && request.path() == "/api/auth/github/callback";
+    if !github_callback && !is_first_party(&request) {
         return Ok(next.run(request).await);
     }
     request.extensions_mut().insert(FirstParty);
@@ -52,7 +54,11 @@ async fn stateful_session(request: Request, next: Next) -> laravel::Result<Respo
 async fn stateful_csrf(request: Request, next: Next) -> laravel::Result<Response> {
     if request.extension::<FirstParty>().is_some() {
         PreventRequestForgery::new()
-            .except(["api/broadcasting/auth"])
+            .except([
+                "api/broadcasting/auth",
+                "api/auth/github/callback",
+                "api/auth/sso/exchange",
+            ])
             .handle(request, next)
             .await
     } else {

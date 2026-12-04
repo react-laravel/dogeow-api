@@ -13,13 +13,13 @@ use super::{
 use crate::api::{invalid, legacy_timestamp, message, success};
 
 #[derive(db::FromRow, Serialize)]
-struct User {
-    id: i64,
-    name: String,
-    email: String,
+pub(super) struct User {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
     github_id: Option<String>,
     github_avatar: Option<String>,
-    is_admin: bool,
+    pub is_admin: bool,
     #[serde(serialize_with = "legacy_timestamp")]
     email_verified_at: Option<DateTime>,
     #[serde(serialize_with = "legacy_timestamp")]
@@ -111,7 +111,7 @@ pub(super) async fn register(input: ValidRequest<Register>) -> laravel::Result<R
         let Some(user) = user else {
             return Ok(None);
         };
-        let token = create_token(tx, user.id).await?;
+        let token = create_token(tx, user.id, "auth_token").await?;
         Ok(Some((user, token)))
     })
     .await?;
@@ -172,7 +172,7 @@ pub(super) async fn login(input: ValidRequest<Login>) -> laravel::Result<Respons
                  WHERE id = {id} RETURNING updated_at"
             ).scalar::<DateTime>().await?;
         }
-        let token = create_token(tx, id).await?;
+        let token = create_token(tx, id, "auth_token").await?;
         Ok(Some((user, token)))
     }).await?;
     let Some((user, token)) = account else {
@@ -306,13 +306,13 @@ async fn change_password(
     ))
 }
 
-async fn find_user(id: i64) -> laravel::Result<Option<User>> {
+pub(super) async fn find_user(id: i64) -> laravel::Result<Option<User>> {
     db::query!("SELECT * FROM users WHERE id = {id}")
         .select_one_as()
         .await
 }
 
-fn start_session(request: &Request, user_id: i64) -> laravel::Result<()> {
+pub(super) fn start_session(request: &Request, user_id: i64) -> laravel::Result<()> {
     if let Ok(session) = request.session() {
         session.regenerate()?;
         session.put(SESSION_USER, user_id);
@@ -328,7 +328,11 @@ fn wrong_credentials() -> Response {
         .into_response()
 }
 
-async fn create_token(tx: &mut db::AnyTransaction<'_>, user_id: i64) -> laravel::Result<String> {
+pub(super) async fn create_token(
+    tx: &mut db::AnyTransaction<'_>,
+    user_id: i64,
+    name: &str,
+) -> laravel::Result<String> {
     let config = laravel::config();
     let prefix = config
         .section::<SanctumConfig>()
@@ -339,7 +343,7 @@ async fn create_token(tx: &mut db::AnyTransaction<'_>, user_id: i64) -> laravel:
     let digest = token_digest(&secret);
     let id = db::query!(tx,
         "INSERT INTO personal_access_tokens (tokenable_type, tokenable_id, name, token, abilities, created_at, updated_at)
-         VALUES ({USER_TYPE}, {user_id}, 'auth_token', {digest}, '[\"*\"]',
+         VALUES ({USER_TYPE}, {user_id}, {name}, {digest}, '[\"*\"]',
                  CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
          RETURNING id"
     ).scalar::<i64>().await?.or_abort(500)?;
