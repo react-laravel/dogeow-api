@@ -4,6 +4,7 @@ namespace App\Http\Requests\Note;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class NoteRequest extends FormRequest
 {
@@ -24,6 +25,12 @@ class NoteRequest extends FormRequest
     {
         return [
             'tags' => ['sometimes', 'array', 'max:50'],
+            // 只能关联当前用户自己的分类
+            'note_category_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('note_categories', 'id')->where('user_id', $this->user()?->id),
+            ],
             'tags.*' => ['required', 'string', 'max:255'],
             'title' => 'required|string|max:255',
             'content' => 'nullable|string',
@@ -45,6 +52,7 @@ class NoteRequest extends FormRequest
         return [
             'tags' => '标签',
             'tags.*' => '标签名称',
+            'note_category_id' => '分类',
             'title' => '笔记标题',
             'content' => '笔记内容',
             'content_markdown' => '笔记 Markdown 内容',

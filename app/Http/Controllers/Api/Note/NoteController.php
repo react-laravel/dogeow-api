@@ -141,7 +141,7 @@ class NoteController extends Controller
             $this->noteContentService->handleTags($note, $request->validated('tags'));
         }
 
-        $note->load('tags');
+        $note->load(['category', 'tags']);
 
         Cache::forget('wiki:articles:all');
         TriggerKnowledgeIndexBuildJob::dispatch();
@@ -182,7 +182,7 @@ class NoteController extends Controller
             $this->noteContentService->handleTags($note, $request->validated('tags'));
         }
 
-        $note->load('tags');
+        $note->load(['category', 'tags']);
 
         Cache::forget('wiki:articles:all');
         TriggerKnowledgeIndexBuildJob::dispatch();
@@ -374,6 +374,10 @@ class NoteController extends Controller
             'content_markdown' => $contentMarkdown,
             'is_draft' => $input['is_draft'] ?? false,
         ];
+
+        if (array_key_exists('note_category_id', $input)) {
+            $data['note_category_id'] = $input['note_category_id'];
+        }
 
         // 处理 wiki 相关字段（is_wiki 仅管理员可设置）
         $isAdmin = $this->currentUserIsAdmin();
