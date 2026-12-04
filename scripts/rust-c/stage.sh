@@ -10,6 +10,7 @@ base=/var/www/dogeow-api-rust
 
 cd "$staged"
 sha256sum --strict --check dogeow-api.sha256
+install -d -m 0750 -o root -g dogeow-api "$base/releases"
 install -d -m 0755 "$base/releases/$release_sha"
 install -m 0755 dogeow-api "$base/releases/$release_sha/dogeow-api"
 install -m 0755 run "$base/run"
@@ -24,4 +25,9 @@ mv -f -- "$runtime_env" "$base/runtime.env"
 ln -sfn -- "releases/$release_sha" "$base/.next"
 mv -T -- "$base/.next" "$base/current"
 systemctl daemon-reload
+for unit in dogeow-api-rust@reverb.service dogeow-api-rust@http.service; do
+    if systemctl is-failed --quiet "$unit"; then
+        systemctl reset-failed "$unit"
+    fi
+done
 systemctl restart dogeow-api-rust@reverb.service dogeow-api-rust@http.service
