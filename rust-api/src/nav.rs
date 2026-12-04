@@ -19,7 +19,7 @@ struct Category {
     icon: Option<String>,
     description: Option<String>,
     sort_order: i32,
-    is_visible: bool,
+    is_visible: LegacyFlag,
     #[serde(serialize_with = "legacy_timestamp")]
     created_at: Option<DateTime>,
     #[serde(serialize_with = "legacy_timestamp")]
@@ -37,8 +37,8 @@ struct Item {
     icon: Option<String>,
     description: Option<String>,
     sort_order: i32,
-    is_visible: bool,
-    is_new_window: bool,
+    is_visible: LegacyFlag,
+    is_new_window: LegacyFlag,
     clicks: i32,
     #[serde(serialize_with = "legacy_timestamp")]
     created_at: Option<DateTime>,
@@ -46,6 +46,19 @@ struct Item {
     updated_at: Option<DateTime>,
     #[serde(serialize_with = "legacy_timestamp")]
     deleted_at: Option<DateTime>,
+}
+
+// 线上导入表的标志列为 smallint，全新迁移建表时为 boolean。
+#[derive(Serialize)]
+#[serde(transparent)]
+struct LegacyFlag(bool);
+
+impl db::Decode for LegacyFlag {
+    fn decode(row: &db::AnyRow, index: usize) -> laravel::Result<Self> {
+        let value = bool::decode(row, index)
+            .or_else(|_| i64::decode(row, index).map(|value| value != 0))?;
+        Ok(Self(value))
+    }
 }
 
 // Laravel PHP 将旧表里的上海本地时间序列化为 UTC。
@@ -123,7 +136,7 @@ async fn categories(
     Query(query): Query<CategoryQuery>,
 ) -> laravel::Result<Json<Vec<CategoryWithItems>>> {
     let categories: Vec<Category> = db::query!(
-        "SELECT * FROM nav_categories WHERE deleted_at IS NULL AND is_visible ORDER BY sort_order, id"
+        "SELECT * FROM nav_categories WHERE deleted_at IS NULL AND is_visible::int = 1 ORDER BY sort_order, id"
     )
     .select_as()
     .await?;
@@ -140,7 +153,7 @@ async fn categories(
     let rows: Vec<Item> = db::query!(
         "SELECT nav_items.* FROM nav_items
          JOIN nav_categories ON nav_categories.id = nav_items.nav_category_id
-         WHERE nav_categories.deleted_at IS NULL AND nav_categories.is_visible
+         WHERE nav_categories.deleted_at IS NULL AND nav_categories.is_visible::int = 1
            AND nav_items.deleted_at IS NULL
            AND ({filter}::text IS NULL OR nav_items.name ILIKE {filter})
          ORDER BY nav_items.id"
@@ -215,7 +228,7 @@ async fn items(Query(query): Query<ItemQuery>, headers: HeaderMap) -> laravel::R
         None => None,
     };
     let items: Vec<Item> = db::query!(
-        "SELECT * FROM nav_items WHERE deleted_at IS NULL AND ({show_all} OR is_visible)
+        "SELECT * FROM nav_items WHERE deleted_at IS NULL AND ({show_all} OR is_visible::int = 1)
          AND ({category_id}::bigint IS NULL OR nav_category_id = {category_id})
          ORDER BY sort_order, id"
     )
@@ -227,7 +240,7 @@ async fn items(Query(query): Query<ItemQuery>, headers: HeaderMap) -> laravel::R
 
     let categories: Vec<Category> = db::query!(
         "SELECT c.* FROM nav_categories c WHERE c.deleted_at IS NULL AND EXISTS (
-            SELECT 1 FROM nav_items i WHERE i.nav_category_id = c.id AND i.deleted_at IS NULL AND ({show_all} OR i.is_visible)
+            SELECT 1 FROM nav_items i WHERE i.nav_category_id = c.id AND i.deleted_at IS NULL AND ({show_all} OR i.is_visible::int = 1)
               AND ({category_id}::bigint IS NULL OR i.nav_category_id = {category_id})
          )"
     )

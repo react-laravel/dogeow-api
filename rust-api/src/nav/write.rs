@@ -68,9 +68,11 @@ async fn store_category(Valid(input): Valid<CategoryInput>) -> laravel::Result<R
     } = input;
     let icon = icon.present().and_then(Option::as_deref);
     let description = description.present().and_then(Option::as_deref);
+    // 用 PostgreSQL 的表类型把 0/1 转为对应的 boolean 或 smallint。
     let category = db::query!(
         "INSERT INTO nav_categories (name, icon, description, sort_order, is_visible, created_at, updated_at)
-         VALUES ({name}, {icon}, {description}, COALESCE({sort_order}, 0), COALESCE({is_visible}, TRUE),
+         VALUES ({name}, {icon}, {description}, COALESCE({sort_order}, 0),
+             (jsonb_populate_record(NULL::nav_categories, jsonb_build_object('is_visible', COALESCE({is_visible}, TRUE)::int))).is_visible,
              CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
          RETURNING *"
     ).select_one_as::<Category>().await?.or_abort(500)?;
@@ -101,7 +103,8 @@ async fn update_category(
         "UPDATE nav_categories SET name = {name},
              icon = CASE WHEN {replace_icon} THEN {icon} ELSE icon END,
              description = CASE WHEN {replace_description} THEN {description} ELSE description END,
-             sort_order = COALESCE({sort_order}, sort_order), is_visible = COALESCE({is_visible}, is_visible),
+             sort_order = COALESCE({sort_order}, sort_order),
+             is_visible = COALESCE((jsonb_populate_record(NULL::nav_categories, jsonb_build_object('is_visible', {is_visible}::boolean::int))).is_visible, is_visible),
              updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'
          WHERE id = {id} AND deleted_at IS NULL RETURNING *"
     ).select_one_as::<Category>().await?;
@@ -169,8 +172,9 @@ async fn save_item(id: Option<i64>, input: ItemInput) -> laravel::Result<Respons
                 "UPDATE nav_items SET nav_category_id = {nav_category_id}, name = {name}, url = {url},
                      icon = CASE WHEN {replace_icon} THEN {icon} ELSE icon END,
                      description = CASE WHEN {replace_description} THEN {description} ELSE description END,
-                     sort_order = COALESCE({sort_order}, sort_order), is_visible = COALESCE({is_visible}, is_visible),
-                     is_new_window = COALESCE({is_new_window}, is_new_window),
+                     sort_order = COALESCE({sort_order}, sort_order),
+                     is_visible = COALESCE((jsonb_populate_record(NULL::nav_items, jsonb_build_object('is_visible', {is_visible}::boolean::int))).is_visible, is_visible),
+                     is_new_window = COALESCE((jsonb_populate_record(NULL::nav_items, jsonb_build_object('is_new_window', {is_new_window}::boolean::int))).is_new_window, is_new_window),
                      updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'
                  WHERE id = {id} AND deleted_at IS NULL RETURNING *"
             ).select_one_as::<Item>().await?;
@@ -184,7 +188,8 @@ async fn save_item(id: Option<i64>, input: ItemInput) -> laravel::Result<Respons
             "INSERT INTO nav_items
                  (nav_category_id, name, url, icon, description, sort_order, is_visible, is_new_window, created_at, updated_at)
              VALUES ({nav_category_id}, {name}, {url}, {icon}, {description}, COALESCE({sort_order}, 0),
-                 COALESCE({is_visible}, TRUE), COALESCE({is_new_window}, FALSE),
+                 (jsonb_populate_record(NULL::nav_items, jsonb_build_object('is_visible', COALESCE({is_visible}, TRUE)::int))).is_visible,
+                 (jsonb_populate_record(NULL::nav_items, jsonb_build_object('is_new_window', COALESCE({is_new_window}, FALSE)::int))).is_new_window,
                  CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
              RETURNING *"
         ).select_one_as::<Item>().await?.or_abort(500)?;
