@@ -1,14 +1,18 @@
 use std::process::ExitCode;
 
 use laravel::config::cors::{Allowed, OriginPattern};
+use laravel::config::session::Driver as SessionDriver;
 use laravel::prelude::*;
 
+mod api;
 mod auth;
 mod nav;
+mod todo;
 
 fn main() -> ExitCode {
     Application::configure()
         .with_config(|config, env| {
+            auth::configure(config, env);
             config.cors.origins = Allowed::only(env.get::<String>("FRONTEND_URL"));
             config.cors.origin_patterns = [
                 r"^https://[a-zA-Z0-9.-]+\.dogeow\.com$",
@@ -20,9 +24,27 @@ fn main() -> ExitCode {
             .map(OriginPattern::new)
             .collect();
             config.cors.credentials = true;
+            config.cors.paths.push("sanctum/csrf-cookie".to_owned());
+            config.cors.paths.push("broadcasting/auth".to_owned());
+            if env.get::<String>("SESSION_COOKIE").is_none() {
+                config.session.cookie = "dogeow_rust_session".to_owned();
+            }
+            if env.get::<String>("SESSION_DRIVER").is_none() {
+                config.session.driver = SessionDriver::Memory;
+            }
         })
         .with_routing(|routing, _| {
-            routing.api(nav::routes).health("/up");
+            routing.web(auth::web_routes).api(api_routes).health("/up");
+        })
+        .with_middleware(|middleware, _| {
+            middleware.api(auth::api_middleware);
+            middleware.trust_proxies(["127.0.0.1", "::1"]);
         })
         .run()
+}
+
+fn api_routes(route: &mut Router) {
+    auth::routes(route);
+    nav::routes(route);
+    todo::routes(route);
 }

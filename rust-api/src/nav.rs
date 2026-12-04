@@ -2,13 +2,12 @@ use std::collections::HashMap;
 
 use laravel::axum::extract::Query;
 use laravel::db;
-use laravel::http::HeaderMap;
 use laravel::prelude::*;
 use laravel::time::civil::DateTime;
-use serde::{Deserialize, Serialize, Serializer};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 
-use crate::auth::bearer_admin;
+use crate::api::{LegacyFlag, legacy_timestamp, message};
+use crate::auth::{authenticate, session_user};
 
 mod write;
 
@@ -48,35 +47,6 @@ struct Item {
     deleted_at: Option<DateTime>,
 }
 
-// 线上导入表的标志列为 smallint，全新迁移建表时为 boolean。
-#[derive(Serialize)]
-#[serde(transparent)]
-struct LegacyFlag(bool);
-
-impl db::Decode for LegacyFlag {
-    fn decode(row: &db::AnyRow, index: usize) -> laravel::Result<Self> {
-        let value = bool::decode(row, index)
-            .or_else(|_| i64::decode(row, index).map(|value| value != 0))?;
-        Ok(Self(value))
-    }
-}
-
-// Laravel PHP 将旧表里的上海本地时间序列化为 UTC。
-fn legacy_timestamp<S: Serializer>(
-    value: &Option<DateTime>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    match value {
-        Some(value) => {
-            let zoned = value
-                .in_tz("Asia/Shanghai")
-                .map_err(serde::ser::Error::custom)?;
-            serializer.serialize_str(&format!("{:.6}", zoned.timestamp()))
-        }
-        None => serializer.serialize_none(),
-    }
-}
-
 #[derive(Serialize)]
 struct CategoryWithItems {
     #[serde(flatten)]
@@ -111,6 +81,7 @@ impl db::FromRow for CategoryWithCount {
 struct CategoryQuery {
     #[serde(rename = "filter[name]")]
     name: Option<String>,
+    show_all: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -134,14 +105,22 @@ pub fn routes(route: &mut Router) {
 
 async fn categories(
     Query(query): Query<CategoryQuery>,
-) -> laravel::Result<Json<Vec<CategoryWithItems>>> {
+    request: Request,
+) -> laravel::Result<Response> {
+    if requested_all(query.show_all.as_deref())
+        && session_user(&request)
+            .await?
+            .is_some_and(|user| user.is_admin)
+    {
+        return Ok(all_categories().await?.into_response());
+    }
     let categories: Vec<Category> = db::query!(
         "SELECT * FROM nav_categories WHERE deleted_at IS NULL AND is_visible::int = 1 ORDER BY sort_order, id"
     )
     .select_as()
     .await?;
     if categories.is_empty() {
-        return Ok(Json(Vec::new()));
+        return Ok(Json(Vec::<CategoryWithItems>::new()).into_response());
     }
 
     let filter = query
@@ -173,8 +152,9 @@ async fn categories(
                 (filter.is_none() || !items.is_empty())
                     .then_some(CategoryWithItems { category, items })
             })
-            .collect(),
-    ))
+            .collect::<Vec<_>>(),
+    )
+    .into_response())
 }
 
 async fn category(Params(id): Params<String>) -> laravel::Result<Response> {
@@ -195,7 +175,7 @@ async fn category(Params(id): Params<String>) -> laravel::Result<Response> {
 
 #[laravel::http::middleware]
 async fn admin_only(request: Request, next: laravel::http::Next) -> laravel::Result<Response> {
-    match bearer_admin(request.headers()).await? {
+    match authenticate(&request).await?.map(|user| user.is_admin) {
         None => Ok(message(StatusCode::UNAUTHORIZED, "Unauthenticated.")),
         Some(false) => Ok(message(StatusCode::FORBIDDEN, "需要管理员权限")),
         Some(true) => Ok(next.run(request).await),
@@ -213,13 +193,11 @@ async fn all_categories() -> laravel::Result<Json<Vec<CategoryWithCount>>> {
     Ok(Json(categories))
 }
 
-async fn items(Query(query): Query<ItemQuery>, headers: HeaderMap) -> laravel::Result<Response> {
-    let show_all = query.show_all.as_deref().is_some_and(|value| {
-        matches!(
-            value.to_ascii_lowercase().as_str(),
-            "1" | "true" | "on" | "yes"
-        )
-    }) && bearer_admin(&headers).await? == Some(true);
+async fn items(Query(query): Query<ItemQuery>, request: Request) -> laravel::Result<Response> {
+    let show_all = requested_all(query.show_all.as_deref())
+        && authenticate(&request)
+            .await?
+            .is_some_and(|user| user.is_admin);
     let category_id = match query.category_id {
         Some(id) => match id.parse::<i64>() {
             Ok(id) => Some(id),
@@ -294,6 +272,11 @@ fn model_not_found(model: &str, id: &str) -> Response {
     )
 }
 
-fn message(status: StatusCode, detail: &str) -> Response {
-    (status, Json(json!({ "message": detail }))).into_response()
+fn requested_all(value: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        matches!(
+            value.to_ascii_lowercase().as_str(),
+            "1" | "true" | "on" | "yes"
+        )
+    })
 }

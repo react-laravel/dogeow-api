@@ -1,31 +1,88 @@
 use laravel::db;
-use laravel::http::{HeaderMap, header};
+use laravel::http::middleware::Throttle;
+use laravel::http::{HeaderMap, Next, header};
+use laravel::prelude::*;
 use sha2::{Digest, Sha256};
 
-pub async fn bearer_admin(headers: &HeaderMap) -> laravel::Result<Option<bool>> {
-    let Some((id, secret)) = bearer_token(headers) else {
+use crate::api::message;
+
+mod account;
+mod browser;
+
+pub use browser::{api_middleware, configure, web_routes};
+
+const USER_TYPE: &str = r"App\Models\User";
+const SESSION_USER: &str = "auth.user_id";
+
+#[derive(Clone, Copy, db::FromRow)]
+pub struct Principal {
+    pub user_id: i64,
+    pub is_admin: bool,
+    pub token_id: Option<i64>,
+}
+
+pub fn routes(route: &mut Router) {
+    route
+        .post("/register", account::register)
+        .middleware(Throttle::per_minute(3).bucket("register"));
+    route
+        .post("/login", account::login)
+        .middleware(Throttle::per_minute(5).bucket("login"));
+    route.middleware(require_user).group(account::routes);
+}
+
+#[laravel::http::middleware]
+pub async fn require_user(mut request: Request, next: Next) -> laravel::Result<Response> {
+    let Some(principal) = authenticate(&request).await? else {
+        return Ok(message(StatusCode::UNAUTHORIZED, "Unauthenticated."));
+    };
+    request.extensions_mut().insert(principal);
+    Ok(next.run(request).await)
+}
+
+pub async fn authenticate(request: &Request) -> laravel::Result<Option<Principal>> {
+    if let Some(user) = session_user(request).await? {
+        return Ok(Some(user));
+    }
+
+    let Some((id, secret)) = bearer_token(request.headers()) else {
         return Ok(None);
     };
-    let digest = hex::encode(Sha256::digest(secret.as_bytes()));
-    let user_type = r"App\Models\User";
-
-    // 旧表的无时区时间戳按 PHP 应用时区读写。
-    let admin = db::query!(
+    let digest = token_digest(secret);
+    // Sanctum 与 Rust 共享同一令牌表，数据库中只存令牌摘要。
+    db::query!(
         "UPDATE personal_access_tokens AS token
          SET last_used_at = CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai',
              updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai'
          FROM users
          WHERE token.token = {digest}
            AND ({id}::bigint IS NULL OR token.id = {id})
-           AND token.tokenable_type = {user_type}
+           AND token.tokenable_type = {USER_TYPE}
            AND token.tokenable_id = users.id
            AND (token.expires_at IS NULL OR token.expires_at >= CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
-         RETURNING users.is_admin"
+         RETURNING users.id AS user_id, users.is_admin, token.id AS token_id"
     )
-    .scalar::<bool>()
-    .await?;
+    .select_one_as()
+    .await
+}
 
-    Ok(admin)
+pub async fn session_user(request: &Request) -> laravel::Result<Option<Principal>> {
+    let Some(user_id) = request
+        .session()
+        .ok()
+        .and_then(|session| session.get::<i64>(SESSION_USER))
+    else {
+        return Ok(None);
+    };
+    db::query!(
+        "SELECT id AS user_id, is_admin, NULL::bigint AS token_id FROM users WHERE id = {user_id}"
+    )
+    .select_one_as()
+    .await
+}
+
+fn token_digest(secret: &str) -> String {
+    hex::encode(Sha256::digest(secret.as_bytes()))
 }
 
 fn bearer_token(headers: &HeaderMap) -> Option<(Option<i64>, &str)> {
