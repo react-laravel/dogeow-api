@@ -20,22 +20,48 @@ pub fn configure(config: &mut Config, env: &Env) {
     let storage = env
         .get::<PathBuf>("LARAVEL_STORAGE_PATH")
         .unwrap_or_else(|| PathBuf::from("storage"));
-    config.set(StorageRoot(storage.join("app/public")));
+    config.set(StorageRoot(storage.join("app")));
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Disk {
+    #[default]
+    Public,
+    Cloud,
+}
+
+impl Disk {
+    pub fn path(self) -> PathBuf {
+        let config = laravel::config();
+        config.section::<StorageRoot>().0.join(match self {
+            Self::Public => "public",
+            Self::Cloud => "cloud",
+        })
+    }
 }
 
 #[derive(Default)]
 pub struct Files {
+    disk: Disk,
     root: Option<Dir>,
     created: Vec<String>,
     remove_on_commit: Vec<String>,
 }
 
 impl Files {
+    pub fn local(disk: Disk) -> Self {
+        Self {
+            disk,
+            root: None,
+            created: Vec::new(),
+            remove_on_commit: Vec::new(),
+        }
+    }
+
     fn root(&mut self) -> laravel::Result<&Dir> {
         if self.root.is_none() {
-            let config = laravel::config();
-            let path = &config.section::<StorageRoot>().0;
-            std::fs::create_dir_all(path)?;
+            let path = self.disk.path();
+            std::fs::create_dir_all(&path)?;
             self.root = Some(Dir::open_ambient_dir(path, ambient_authority())?);
         }
         Ok(self.root.as_ref().expect("图片存储目录已打开"))
@@ -51,6 +77,14 @@ impl Files {
     }
 
     pub fn create(&mut self, path: &str, data: &[u8]) -> laravel::Result<()> {
+        self.create_from(path, Cursor::new(data))
+    }
+
+    pub fn create_from(
+        &mut self,
+        path: &str,
+        mut reader: impl std::io::Read,
+    ) -> laravel::Result<()> {
         ensure_relative(path)?;
         if let Some(parent) = Path::new(path).parent() {
             self.root()?.create_dir_all(parent)?;
@@ -61,7 +95,8 @@ impl Files {
         options.write(true).create_new(true);
         let mut file = self.root()?.open_with(&temporary, &options)?;
         self.created.push(temporary.clone());
-        file.write_all(data)?;
+        std::io::copy(&mut reader, &mut file)?;
+        file.flush()?;
         file.sync_all()?;
         let root = self.root()?;
         root.hard_link(&temporary, root, path)?;
@@ -110,7 +145,7 @@ fn remove_file(root: &Dir, path: &str) {
     }
 }
 
-fn ensure_relative(path: &str) -> laravel::Result<()> {
+pub(crate) fn ensure_relative(path: &str) -> laravel::Result<()> {
     if path.is_empty()
         || path.contains('\\')
         || Path::new(path)

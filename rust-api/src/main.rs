@@ -8,9 +8,12 @@ use laravel::prelude::*;
 mod ai_translate;
 mod api;
 mod auth;
+mod binary;
 mod book;
+mod cloud;
 mod knowledge;
 mod media;
+mod music;
 mod nav;
 mod note;
 mod thing;
@@ -28,6 +31,8 @@ fn configure() -> ApplicationBuilder {
             auth::configure(config, env);
             note::configure(config, env);
             media::configure(config, env);
+            cloud::configure(config, env);
+            music::configure(config, env);
             upload::configure(config, env);
             upyun::configure(config, env);
             config.cors.origins = Allowed::only(env.get::<String>("FRONTEND_URL"));
@@ -68,5 +73,7 @@ fn api_routes(route: &mut Router) {
     note::routes(route);
     book::routes(route);
     upload::routes(route);
+    cloud::routes(route);
+    music::routes(route);
     thing::routes(route);
 }
