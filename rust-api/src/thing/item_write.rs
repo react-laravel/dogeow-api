@@ -102,7 +102,12 @@ async fn save(
     let direct = image_write::prepare_direct(uploads).await?;
     let mut files = Files::default();
     let saved = db::transaction(async |tx| {
-        lock_owner(tx, owner).await?;
+        // 去背景 worker 使用上传者行锁，管理员代编辑时两端都要按同一顺序加锁。
+        let actor = user.user_id;
+        lock_owner(tx, owner.min(actor)).await?;
+        if actor != owner {
+            lock_owner(tx, owner.max(actor)).await?;
+        }
         if let Some(field) = invalid_reference(tx, owner, &input).await? {
             return Ok(Err(invalid(
                 &field,
@@ -127,15 +132,15 @@ async fn save(
         if let Some(tags) = input.tags.present().or_else(|| input.tag_ids.present()) {
             sync_tags(tx, id, tags.as_deref().unwrap_or_default()).await?;
         }
-        Ok(Ok((id, links)))
+        image_write::persist_links(links).await?;
+        Ok(Ok(id))
     })
     .await?;
-    let (id, links) = match saved {
+    let id = match saved {
         Ok(value) => value,
         Err(response) => return Ok(response),
     };
     files.commit();
-    image_write::persist_links(links).await?;
     crate::note::enqueue_index().await?;
     let data = hydrate(vec![find(id).await?], true)
         .await?

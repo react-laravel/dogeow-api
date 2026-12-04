@@ -15,6 +15,8 @@ mod nav;
 mod note;
 mod thing;
 mod todo;
+mod upload;
+mod upyun;
 
 fn main() -> ExitCode {
     configure().run()
@@ -26,6 +28,8 @@ fn configure() -> ApplicationBuilder {
             auth::configure(config, env);
             note::configure(config, env);
             media::configure(config, env);
+            upload::configure(config, env);
+            upyun::configure(config, env);
             config.cors.origins = Allowed::only(env.get::<String>("FRONTEND_URL"));
             config.cors.origin_patterns = [
                 r"^https://[a-zA-Z0-9.-]+\.dogeow\.com$",
@@ -63,5 +67,6 @@ fn api_routes(route: &mut Router) {
     ai_translate::routes(route);
     note::routes(route);
     book::routes(route);
+    upload::routes(route);
     thing::routes(route);
 }

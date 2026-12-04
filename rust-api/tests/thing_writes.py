@@ -29,7 +29,7 @@ def png(width=280, height=150):
     )
 
 
-def multipart(url, method, path, token, fields, raw_images):
+def multipart(url, method, path, token, fields, raw_images, file_extension="png"):
     base = urlsplit(url)
     boundary = f"dogeow-{uuid4().hex}"
     body = bytearray()
@@ -38,7 +38,7 @@ def multipart(url, method, path, token, fields, raw_images):
     for index, data in enumerate(raw_images):
         body.extend(
             f'--{boundary}\r\nContent-Disposition: form-data; name="images[{index}]"; '
-            f'filename="fixture-{index}.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
+            f'filename="fixture-{index}.{file_extension}"\r\nContent-Type: image/{file_extension}\r\n\r\n'.encode()
         )
         body.extend(data)
         body.extend(b"\r\n")

@@ -3,9 +3,9 @@ use std::path::Path;
 
 use laravel::prelude::*;
 use laravel::{cache, db, http::UploadedFile};
-use serde::{Deserialize, Serialize};
 
 use crate::media::{self, Files, ImageFiles};
+use crate::upload::background;
 
 #[derive(db::FromRow)]
 struct Existing {
@@ -132,17 +132,32 @@ pub(super) async fn apply(
         .iter()
         .map(|image| image.path.clone())
         .collect::<HashSet<_>>();
-    for source in edits.uploads.unwrap_or_default() {
+    for original in edits.uploads.unwrap_or_default() {
+        let state = background::get(original).await?;
+        let source = state
+            .as_ref()
+            .filter(|state| state.status == "done")
+            .and_then(|state| state.path.as_deref())
+            .filter(|path| upload_filename(path, actor).is_some())
+            .unwrap_or(original);
         let filename = upload_filename(source, actor)
             .ok_or_else(|| laravel::abort_with(422, "只能使用自己上传的图片"))?;
         let path = format!("items/{item_id}/{filename}");
         if !seen.insert(path.clone()) {
             continue;
         }
-        let state = cache::get::<State>(&format!("rmbg_status:{source}")).await?;
-        let pending =
-            state.is_some_and(|state| matches!(state.status.as_str(), "pending" | "processing"));
-        let origin = read_origin(files, source)?;
+        let pending = state
+            .as_ref()
+            .is_some_and(|state| matches!(state.status.as_str(), "pending" | "processing"));
+        let origin = if let Some(path) = state
+            .as_ref()
+            .and_then(|state| state.origin_path.as_deref())
+            .filter(|path| media::filename_under(path, &format!("uploads/{actor}/")).is_some())
+        {
+            files.read(path)?.map(|bytes| (path.to_owned(), bytes))
+        } else {
+            read_origin(files, source)?
+        };
         let display = files.read(source)?;
         let thumb = companion(source, "-thumb")
             .and_then(|path| files.read(&path).transpose())
@@ -166,11 +181,12 @@ pub(super) async fn apply(
         };
         write_item(files, &path, data)?;
         if let Some((origin_path, bytes)) = origin {
-            let origin_name = Path::new(&origin_path)
-                .file_name()
+            let extension = Path::new(&origin_path)
+                .extension()
                 .and_then(|value| value.to_str())
                 .or_abort(422)?;
-            files.create(&format!("items/{item_id}/{origin_name}"), &bytes)?;
+            let stem = path.rsplit_once('.').map(|(stem, _)| stem).or_abort(422)?;
+            files.create(&format!("{stem}-origin.{extension}"), &bytes)?;
             if !pending && !generated {
                 files.delete_after_commit(&origin_path)?;
             }
@@ -180,11 +196,17 @@ pub(super) async fn apply(
             if let Some(thumb) = companion(source, "-thumb") {
                 files.delete_after_commit(&thumb)?;
             }
+            if source != original {
+                files.delete_after_commit(original)?;
+                if let Some(thumb) = companion(original, "-thumb") {
+                    files.delete_after_commit(&thumb)?;
+                }
+            }
         }
         sort_order += 1;
         let id = insert(tx, item_id, &path, sort_order).await?;
         if pending {
-            links.push((source.clone(), id));
+            links.push((original.clone(), id));
         }
     }
 
@@ -310,11 +332,6 @@ pub(super) async fn remove_all(
         remove(tx, files, item_id, image).await?;
     }
     Ok(())
-}
-
-#[derive(Deserialize, Serialize)]
-struct State {
-    status: String,
 }
 
 pub(super) async fn persist_links(links: Vec<(String, i64)>) -> laravel::Result<()> {
