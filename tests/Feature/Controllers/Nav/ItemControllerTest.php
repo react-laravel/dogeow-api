@@ -85,6 +85,78 @@ class ItemControllerTest extends TestCase
     }
 
     /**
+     * 测试管理员按给定顺序重排同一分类的导航项
+     */
+    public function test_reorder_updates_sort_order_in_given_order()
+    {
+        $category = Category::factory()->create();
+        $a = Item::factory()->create(['nav_category_id' => $category->id, 'sort_order' => 0]);
+        $b = Item::factory()->create(['nav_category_id' => $category->id, 'sort_order' => 1]);
+        $c = Item::factory()->create(['nav_category_id' => $category->id, 'sort_order' => 2]);
+
+        $response = $this->actingAs($this->user)->postJson('/api/nav/items/reorder', [
+            'nav_category_id' => $category->id,
+            'item_ids' => [$c->id, $a->id, $b->id],
+        ]);
+
+        $response->assertOk();
+        $this->assertSame(0, (int) $c->fresh()->sort_order);
+        $this->assertSame(1, (int) $a->fresh()->sort_order);
+        $this->assertSame(2, (int) $b->fresh()->sort_order);
+    }
+
+    /**
+     * 测试包含其他分类导航项时拒绝排序且不修改数据
+     */
+    public function test_reorder_rejects_items_from_another_category()
+    {
+        $category = Category::factory()->create();
+        $other = Category::factory()->create();
+        $a = Item::factory()->create(['nav_category_id' => $category->id, 'sort_order' => 0]);
+        $foreign = Item::factory()->create(['nav_category_id' => $other->id, 'sort_order' => 5]);
+
+        $response = $this->actingAs($this->user)->postJson('/api/nav/items/reorder', [
+            'nav_category_id' => $category->id,
+            'item_ids' => [$foreign->id, $a->id],
+        ]);
+
+        $response->assertStatus(422);
+        $this->assertSame(0, (int) $a->fresh()->sort_order);
+        $this->assertSame(5, (int) $foreign->fresh()->sort_order);
+    }
+
+    /**
+     * 测试排序参数校验
+     */
+    public function test_reorder_validates_payload()
+    {
+        $response = $this->actingAs($this->user)->postJson('/api/nav/items/reorder', [
+            'nav_category_id' => 999,
+            'item_ids' => [1, 1],
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonValidationErrors(['nav_category_id', 'item_ids.0']);
+    }
+
+    /**
+     * 测试非管理员不能排序
+     */
+    public function test_reorder_requires_admin()
+    {
+        $category = Category::factory()->create();
+        $item = Item::factory()->create(['nav_category_id' => $category->id]);
+        $user = User::factory()->create(['is_admin' => false]);
+
+        $response = $this->actingAs($user)->postJson('/api/nav/items/reorder', [
+            'nav_category_id' => $category->id,
+            'item_ids' => [$item->id],
+        ]);
+
+        $response->assertForbidden();
+    }
+
+    /**
      * 测试按分类筛选导航项
      */
     public function test_index_filters_by_category()

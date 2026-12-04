@@ -22,6 +22,7 @@ Route::middleware(['auth:sanctum', 'admin'])->group(function () {
     Route::prefix('nav')->group(function () {
         // 导航项管理
         Route::post('items', [ItemController::class, 'store'])->name('nav.items.store');
+        Route::post('items/reorder', [ItemController::class, 'reorder'])->name('nav.items.reorder');
         Route::match(['put', 'patch'], 'items/{item}', [ItemController::class, 'update'])->name('nav.items.update');
         Route::delete('items/{item}', [ItemController::class, 'destroy'])->name('nav.items.destroy');
 

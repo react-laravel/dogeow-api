@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\Nav;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Nav\ItemRequest;
+use App\Http\Requests\Nav\ReorderItemsRequest;
 use App\Models\Nav\Item;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ItemController extends Controller
 {
@@ -81,6 +83,40 @@ class ItemController extends Controller
 
         return response()->json([
             'message' => '导航项删除成功',
+        ]);
+    }
+
+    /**
+     * 按给定顺序批量更新同一分类下导航项的 sort_order
+     */
+    public function reorder(ReorderItemsRequest $request): JsonResponse
+    {
+        $categoryId = (int) $request->validated('nav_category_id');
+        $itemIds = array_map('intval', $request->validated('item_ids'));
+
+        $items = Item::query()
+            ->where('nav_category_id', $categoryId)
+            ->whereIn('id', $itemIds)
+            ->get()
+            ->keyBy('id');
+
+        if ($items->count() !== count($itemIds)) {
+            return response()->json([
+                'message' => '导航项不属于该分类',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($items, $itemIds): void {
+            foreach ($itemIds as $position => $id) {
+                $item = $items->get($id);
+                if ($item->sort_order !== $position) {
+                    $item->update(['sort_order' => $position]);
+                }
+            }
+        });
+
+        return response()->json([
+            'message' => '排序已更新',
         ]);
     }
 
