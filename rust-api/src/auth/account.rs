@@ -11,6 +11,7 @@ use super::{
     Principal, SESSION_USER, USER_TYPE, bearer_token, browser::SanctumConfig, token_digest,
 };
 use crate::api::{invalid, legacy_timestamp, message, success};
+use crate::{media::Files, thing::purge_owned};
 
 #[derive(db::FromRow, Serialize)]
 pub(crate) struct User {
@@ -78,6 +79,13 @@ struct ChangePassword {
     password: Password,
 }
 
+#[laravel::input]
+#[validate(anyone)]
+struct CloseAccount {
+    #[validate(required)]
+    password: Password,
+}
+
 pub(super) fn routes(route: &mut Router) {
     route.post("/logout", logout);
     route.get("/user", user);
@@ -86,6 +94,7 @@ pub(super) fn routes(route: &mut Router) {
     route.put("/profile", update_profile);
     route.patch("/profile", update_profile);
     route.put("/profile/password", change_password);
+    route.delete("/profile", close_account);
 }
 
 pub(super) async fn register(input: ValidRequest<Register>) -> laravel::Result<Response> {
@@ -302,6 +311,48 @@ async fn change_password(
     Ok(success(
         StatusCode::OK,
         "Password updated successfully",
+        json!([]),
+    ))
+}
+
+async fn close_account(
+    Extension(principal): Extension<Principal>,
+    input: ValidRequest<CloseAccount>,
+) -> laravel::Result<Response> {
+    let (input, request) = input.into_parts();
+    let id = principal.user_id;
+    let Some(password) = db::query!("SELECT password FROM users WHERE id = {id}")
+        .scalar::<PasswordHash>()
+        .await?
+    else {
+        return Ok(message(StatusCode::UNAUTHORIZED, "Unauthenticated."));
+    };
+    if !hash::check(&input.password, &password).await {
+        return Ok(invalid("password", "密码不正确。"));
+    }
+    let mut files = Files::default();
+    let removed = db::transaction(async |tx| {
+        let valid = db::query!(tx, "SELECT id FROM users WHERE id = {id} AND password = {password} FOR UPDATE")
+            .scalar::<i64>().await?.is_some();
+        if !valid {
+            return Ok(false);
+        }
+        purge_owned(tx, &mut files, id).await?;
+        db::query!(tx, "DELETE FROM personal_access_tokens WHERE tokenable_id = {id} AND tokenable_type = {USER_TYPE}")
+            .delete().await?;
+        db::query!(tx, "DELETE FROM users WHERE id = {id}").delete().await?;
+        Ok(true)
+    }).await?;
+    if !removed {
+        return Ok(invalid("password", "密码不正确。"));
+    }
+    files.commit();
+    if let Ok(session) = request.session() {
+        session.invalidate()?;
+    }
+    Ok(success(
+        StatusCode::OK,
+        "Account deleted successfully",
         json!([]),
     ))
 }

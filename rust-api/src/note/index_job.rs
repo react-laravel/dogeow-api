@@ -60,7 +60,7 @@ impl Rebuild {
     }
 }
 
-pub(super) async fn notify() -> laravel::Result<()> {
+pub(crate) async fn notify() -> laravel::Result<()> {
     if laravel::config().section::<Index>().url.is_some() {
         Rebuild.dispatch().await?;
     }

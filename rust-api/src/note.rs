@@ -16,6 +16,7 @@ mod index_job;
 mod metadata;
 
 pub use index_job::configure;
+pub(crate) use index_job::notify as enqueue_index;
 
 #[derive(db::FromRow, Serialize)]
 struct Summary {

@@ -10,6 +10,7 @@ mod api;
 mod auth;
 mod book;
 mod knowledge;
+mod media;
 mod nav;
 mod note;
 mod thing;
@@ -24,6 +25,7 @@ fn configure() -> ApplicationBuilder {
         .with_config(|config, env| {
             auth::configure(config, env);
             note::configure(config, env);
+            media::configure(config, env);
             config.cors.origins = Allowed::only(env.get::<String>("FRONTEND_URL"));
             config.cors.origin_patterns = [
                 r"^https://[a-zA-Z0-9.-]+\.dogeow\.com$",
