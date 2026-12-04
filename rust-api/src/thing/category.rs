@@ -16,7 +16,7 @@ use crate::auth::Principal;
 pub(super) struct Category {
     pub id: i64,
     name: String,
-    user_id: i64,
+    pub user_id: i64,
     parent_id: Option<i64>,
     #[serde(serialize_with = "legacy_timestamp")]
     created_at: Option<DateTime>,

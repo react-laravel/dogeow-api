@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use laravel::axum::Extension;
 use laravel::cache;
@@ -6,21 +6,21 @@ use laravel::db::{self, sqlx::AssertSqlSafe};
 use laravel::prelude::*;
 use laravel::time::civil::{Date, DateTime};
 use serde::{Serialize, Serializer};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{category, location, missing, tag};
 use crate::api::{LegacyFlag, failure, legacy_timestamp, success};
-use crate::auth::{Principal, find_user};
+use crate::auth::{Principal, User};
 
 // NUMERIC 在旧库和新库都以固定两位小数的字符串返回给客户端。
-const ITEM_FIELDS: &str = "i.id, i.user_id, i.name, i.description, i.quantity, i.status,
+pub(super) const ITEM_FIELDS: &str = "i.id, i.user_id, i.name, i.description, i.quantity, i.status,
     i.purchase_date, i.expiry_date, i.purchase_price::numeric(10,2)::text AS purchase_price,
     i.category_id, i.area_id, i.room_id, i.spot_id, i.is_public, i.created_at, i.updated_at";
 
 #[derive(db::FromRow, Serialize)]
-struct Item {
-    id: i64,
-    user_id: i64,
+pub(super) struct Item {
+    pub id: i64,
+    pub user_id: i64,
     name: String,
     description: Option<String>,
     quantity: i64,
@@ -34,7 +34,7 @@ struct Item {
     area_id: Option<i64>,
     room_id: Option<i64>,
     spot_id: Option<i64>,
-    is_public: LegacyFlag,
+    pub is_public: LegacyFlag,
     #[serde(serialize_with = "legacy_timestamp")]
     created_at: Option<DateTime>,
     #[serde(serialize_with = "legacy_timestamp")]
@@ -156,96 +156,177 @@ async fn show(
     Extension(user): Extension<Principal>,
     Params(id): Params<i64>,
 ) -> laravel::Result<Response> {
-    let Some(item) = db::default_connection()?
+    let item = find(id).await?;
+    if !item.visible_to(user.user_id) {
+        return Ok(failure(StatusCode::FORBIDDEN, "无权查看此物品"));
+    }
+    let data = hydrate(vec![item], true).await?.pop().or_abort(500)?;
+    Ok(success(StatusCode::OK, "Success", data))
+}
+
+pub(super) async fn find(id: i64) -> laravel::Result<Item> {
+    db::default_connection()?
         .query(AssertSqlSafe(format!(
             "SELECT {ITEM_FIELDS} FROM thing_items i WHERE i.id = $1"
         )))
         .bind(id)
         .select_one_as::<Item>()
         .await?
-    else {
-        return Err(missing("Item", id));
-    };
-    if item.user_id != user.user_id && !item.is_public.value() {
-        return Ok(failure(StatusCode::FORBIDDEN, "无权查看此物品"));
+        .ok_or_else(|| missing("Item", id))
+}
+
+impl Item {
+    pub(super) fn visible_to(&self, user_id: i64) -> bool {
+        self.user_id == user_id || self.is_public.value()
     }
-    let owner_id = item.user_id;
-    let owner = find_user(owner_id).await?;
-    let category = if let Some(category_id) = item.category_id {
+}
+
+pub(super) async fn hydrate(items: Vec<Item>, include_user: bool) -> laravel::Result<Vec<Value>> {
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = serde_json::to_string(&items.iter().map(|item| item.id).collect::<Vec<_>>())?;
+    let owner_ids =
+        serde_json::to_string(&items.iter().map(|item| item.user_id).collect::<Vec<_>>())?;
+    let category_ids = serde_json::to_string(
+        &items
+            .iter()
+            .filter_map(|item| item.category_id)
+            .collect::<Vec<_>>(),
+    )?;
+    let spots =
+        location::nested_spots(items.iter().filter_map(|item| item.spot_id).collect()).await?;
+    let users = if include_user {
         db::query!(
-            "SELECT * FROM thing_item_categories WHERE id = {category_id} AND user_id = {owner_id}"
+            "SELECT * FROM users WHERE id IN
+             (SELECT value::bigint FROM jsonb_array_elements_text({owner_ids}::jsonb))"
         )
-        .select_one_as::<category::Category>()
+        .select_as::<User>()
         .await?
+        .into_iter()
+        .map(|user| (user.id, user))
+        .collect::<HashMap<_, _>>()
     } else {
-        None
+        HashMap::new()
     };
-    let spot = if let Some(spot_id) = item.spot_id {
-        location::nested_spot(spot_id, owner_id).await?
+    let categories = if category_ids != "[]" {
+        db::query!(
+            "SELECT * FROM thing_item_categories WHERE id IN
+             (SELECT value::bigint FROM jsonb_array_elements_text({category_ids}::jsonb))"
+        )
+        .select_as::<category::Category>()
+        .await?
+        .into_iter()
+        .map(|category| (category.id, category))
+        .collect::<HashMap<_, _>>()
     } else {
-        None
+        HashMap::new()
     };
-    let tags = db::query!(
+    let tags: Vec<RelatedTag> = db::query!(
         "SELECT tag.*, pivot.item_id AS pivot_item, pivot.thing_tag_id AS pivot_tag,
                   pivot.created_at AS pivot_created, pivot.updated_at AS pivot_updated
          FROM thing_item_tag pivot JOIN thing_tags tag ON tag.id = pivot.thing_tag_id
-         WHERE pivot.item_id = {id} AND tag.deleted_at IS NULL AND tag.user_id = {owner_id}
+         JOIN thing_items i ON i.id = pivot.item_id AND i.user_id = tag.user_id
+         WHERE tag.deleted_at IS NULL AND pivot.item_id IN
+           (SELECT value::bigint FROM jsonb_array_elements_text({ids}::jsonb))
          ORDER BY pivot.id"
     )
-    .select_as::<RelatedTag>()
+    .select_as()
     .await?;
-    let rows =
-        db::query!("SELECT * FROM thing_item_images WHERE item_id = {id} ORDER BY sort_order, id")
-            .select_as::<Image>()
-            .await?;
-    let mut images = Vec::with_capacity(rows.len());
-    for image in rows {
-        images.push(image_payload(image).await?);
+    let images: Vec<Image> = db::query!(
+        "SELECT * FROM thing_item_images WHERE item_id IN
+           (SELECT value::bigint FROM jsonb_array_elements_text({ids}::jsonb)) ORDER BY sort_order, id"
+    ).select_as().await?;
+    let mut tags_by_item = HashMap::<i64, Vec<RelatedTag>>::new();
+    for tag in tags {
+        tags_by_item.entry(tag.pivot.item_id).or_default().push(tag);
     }
-    let primary_image = images.iter().find(|image| image.image.is_primary.value());
-    let thumbnail_url = primary_image
-        .and_then(|image| image.thumbnail_url.as_deref())
-        .or_else(|| {
-            images
-                .first()
-                .and_then(|image| image.thumbnail_url.as_deref())
-        });
-
-    let mut data = json!(item);
-    data["thumbnail_url"] = json!(thumbnail_url);
-    data["user"] = json!(owner);
-    data["category"] = json!(category);
-    data["spot"] = json!(spot);
-    data["tags"] = json!(tags);
-    data["primary_image"] = json!(primary_image);
-    data["images"] = json!(images);
-    Ok(success(StatusCode::OK, "Success", data))
+    let images_by_item = load_images(images).await?;
+    Ok(items
+        .into_iter()
+        .map(|item| {
+            let images = images_by_item
+                .get(&item.id)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let tags = tags_by_item
+                .get(&item.id)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let primary = images.iter().find(|row| row.image.is_primary.value());
+            let thumbnail = primary
+                .and_then(|row| row.thumbnail_url.as_deref())
+                .or_else(|| images.first().and_then(|row| row.thumbnail_url.as_deref()));
+            let mut data = json!(item);
+            data["thumbnail_url"] = json!(thumbnail);
+            if include_user {
+                data["user"] = json!(users.get(&item.user_id));
+            }
+            data["category"] = json!(
+                item.category_id
+                    .and_then(|id| categories.get(&id))
+                    .filter(|category| category.user_id == item.user_id)
+            );
+            data["spot"] = json!(item.spot_id.and_then(|id| spots.get(&(id, item.user_id))));
+            data["tags"] = json!(tags);
+            data["primary_image"] = json!(primary);
+            data["images"] = json!(images);
+            data
+        })
+        .collect())
 }
 
-async fn image_payload(image: Image) -> laravel::Result<ImagePayload> {
-    let url = (!image.path.is_empty()).then(|| storage_url(&image.path));
-    let thumbnail = thumb_path(&image.path);
-    let thumbnail_url = thumbnail.as_deref().map(storage_url);
-    let thumbnail_path = thumbnail.map(|path| format!("/storage/{path}"));
-    let source: Option<String> = cache::get(&format!("rmbg_item_source:{}", image.id)).await?;
+async fn load_images(images: Vec<Image>) -> laravel::Result<HashMap<i64, Vec<ImagePayload>>> {
+    let mut grouped = HashMap::<i64, Vec<ImagePayload>>::new();
+    if images.is_empty() {
+        return Ok(grouped);
+    }
+    let sources = cache::many::<String>(
+        images
+            .iter()
+            .map(|image| format!("rmbg_item_source:{}", image.id)),
+    )
+    .await?;
     #[derive(serde::Deserialize)]
     struct Processing {
         status: String,
     }
-    let rmbg_status = if let Some(source) = source {
-        cache::get::<Processing>(&format!("rmbg_status:{source}"))
-            .await?
-            .map(|job| job.status)
+    let labels = if sources.iter().any(Option::is_some) {
+        cache::many::<Processing>(
+            sources
+                .iter()
+                .flatten()
+                .map(|source| format!("rmbg_status:{source}")),
+        )
+        .await?
     } else {
-        None
+        Vec::new()
     };
-    Ok(ImagePayload {
+    let mut labels = labels.into_iter();
+    for (image, source) in images.into_iter().zip(sources) {
+        let label = source
+            .and_then(|_| labels.next().flatten())
+            .map(|job| job.status);
+        grouped
+            .entry(image.item_id)
+            .or_default()
+            .push(image_payload(image, label));
+    }
+    Ok(grouped)
+}
+
+fn image_payload(image: Image, rmbg_status: Option<String>) -> ImagePayload {
+    let url = (!image.path.is_empty()).then(|| storage_url(&image.path));
+    let thumbnail = thumb_path(&image.path);
+    let thumbnail_url = thumbnail.as_deref().map(storage_url);
+    let thumbnail_path = thumbnail.map(|path| format!("/storage/{path}"));
+    ImagePayload {
         image,
         url,
         thumbnail_url,
         thumbnail_path,
         rmbg_status,
-    })
+    }
 }
 
 fn storage_url(path: &str) -> String {

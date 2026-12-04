@@ -12,7 +12,7 @@ mod github;
 mod one_time;
 mod sso;
 
-pub(crate) use account::find_user;
+pub(crate) use account::User;
 pub use browser::{api_middleware, web_routes};
 
 const USER_TYPE: &str = r"App\Models\User";

@@ -275,32 +275,44 @@ async fn lookup(level: Level, id: i64) -> laravel::Result<Option<Place>> {
         .await
 }
 
-pub(super) async fn nested_spot(spot_id: i64, owner: i64) -> laravel::Result<Option<Value>> {
-    let Some(spot) = lookup(Level::Spot, spot_id)
-        .await?
-        .filter(|spot| spot.user_id == owner)
-    else {
-        return Ok(None);
-    };
-    let mut spot_payload = spot.payload(Level::Spot, false);
-    spot_payload["room"] = Value::Null;
-    if let Some(room_id) = spot.parent_id
-        && let Some(room) = lookup(Level::Room, room_id)
-            .await?
-            .filter(|room| room.user_id == owner)
-    {
-        let mut room_payload = room.payload(Level::Room, false);
-        room_payload["area"] = Value::Null;
-        if let Some(area_id) = room.parent_id
-            && let Some(area) = lookup(Level::Area, area_id)
-                .await?
-                .filter(|area| area.user_id == owner)
-        {
-            room_payload["area"] = area.payload(Level::Area, false);
-        }
-        spot_payload["room"] = room_payload;
+pub(super) async fn nested_spots(ids: Vec<i64>) -> laravel::Result<HashMap<(i64, i64), Value>> {
+    let spots = lookup_batch(Level::Spot, ids).await?;
+    let rooms = lookup_batch(
+        Level::Room,
+        spots.iter().filter_map(|spot| spot.parent_id).collect(),
+    )
+    .await?;
+    let areas = lookup_batch(
+        Level::Area,
+        rooms.iter().filter_map(|room| room.parent_id).collect(),
+    )
+    .await?;
+    let parents = Parents::new(&areas, &rooms);
+    Ok(spots
+        .iter()
+        .map(|spot| {
+            (
+                (spot.id, spot.user_id),
+                parents.enrich(Level::Spot, spot, false),
+            )
+        })
+        .collect())
+}
+
+async fn lookup_batch(level: Level, ids: Vec<i64>) -> laravel::Result<Vec<Place>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(Some(spot_payload))
+    let sql = format!(
+        "SELECT {} FROM {} p WHERE p.id IN (SELECT value::bigint FROM jsonb_array_elements_text($1::jsonb))",
+        level.projection(false),
+        level.table()
+    );
+    db::default_connection()?
+        .query(AssertSqlSafe(sql))
+        .bind(serde_json::to_string(&ids)?)
+        .select_as()
+        .await
 }
 
 async fn lock(
@@ -640,11 +652,17 @@ impl<'a> Parents<'a> {
         match level {
             Level::Area => {}
             Level::Room => {
-                let area = record.parent_id.and_then(|id| self.areas.get(&id));
+                let area = record
+                    .parent_id
+                    .and_then(|id| self.areas.get(&id))
+                    .filter(|area| area.user_id == record.user_id);
                 payload["area"] = area.map_or(Value::Null, |area| area.payload(Level::Area, false));
             }
             Level::Spot => {
-                let room = record.parent_id.and_then(|id| self.rooms.get(&id));
+                let room = record
+                    .parent_id
+                    .and_then(|id| self.rooms.get(&id))
+                    .filter(|room| room.user_id == record.user_id);
                 payload["room"] =
                     room.map_or(Value::Null, |room| self.enrich(Level::Room, room, false));
             }

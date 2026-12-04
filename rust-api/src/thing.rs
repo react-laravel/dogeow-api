@@ -4,7 +4,10 @@ use crate::auth::require_user;
 
 mod category;
 mod item;
+mod item_list;
+mod item_search;
 mod location;
+mod relation;
 mod tag;
 
 pub fn routes(route: &mut Router) {
@@ -13,6 +16,9 @@ pub fn routes(route: &mut Router) {
         category::routes(route);
         tag::routes(route);
         item::routes(route);
+        item_list::routes(route);
+        item_search::routes(route);
+        relation::routes(route);
     });
 }
 
