@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 base64 = "0.22"
 cap-std = "4"
+futures-util = "0.3"
 getrandom = "0.4"
 heif-dl = "=0.3.0"
 hex = "0.4"
@@ -27,3 +28,4 @@ tokio = { version = "1", features = ["fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tracing = "0.1"
 url = "2.5"
+web-push = { version = "=0.11.0", default-features = false }

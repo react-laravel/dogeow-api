@@ -223,7 +223,7 @@ fn page_payload(
     let mut links = vec![
         json!({ "url": prev_url, "label": "&laquo; Previous", "page": previous, "active": false }),
     ];
-    for (first, end) in windows(page, last) {
+    for (first, end) in crate::api::pagination_windows(page, last) {
         if first != 1 {
             links.push(json!({ "url": null, "label": "...", "active": false }));
         }
@@ -239,16 +239,4 @@ fn page_payload(
         "next_page_url": next_url, "path": base.as_str(), "per_page": size, "prev_page_url": prev_url,
         "to": from.map(|from| from + items.len() as i64 - 1), "total": total,
     }))
-}
-
-fn windows(page: i64, last: i64) -> Vec<(i64, i64)> {
-    if last < 14 {
-        vec![(1, last)]
-    } else if page <= 7 {
-        vec![(1, 10), (last - 1, last)]
-    } else if page > last - 7 {
-        vec![(1, 2), (last - 9, last)]
-    } else {
-        vec![(1, 2), (page - 3, page + 3), (last - 1, last)]
-    }
 }

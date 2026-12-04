@@ -17,12 +17,16 @@ mod media;
 mod music;
 mod nav;
 mod note;
+mod notification;
+mod outbound;
 mod realtime;
 mod scheduler;
 mod thing;
 mod todo;
 mod upload;
 mod upyun;
+mod web_title;
+mod word;
 
 fn main() -> ExitCode {
     configure().run()
@@ -33,6 +37,7 @@ fn configure() -> ApplicationBuilder {
         .with_config(|config, env| {
             auth::configure(config, env);
             note::configure(config, env);
+            notification::configure(config, env);
             media::configure(config, env);
             cloud::configure(config, env);
             dashboard::configure(config, env);
@@ -81,6 +86,9 @@ fn api_routes(route: &mut Router) {
     cloud::routes(route);
     dashboard::routes(route);
     realtime::routes(route);
+    notification::routes(route);
+    web_title::routes(route);
+    word::routes(route);
     music::routes(route);
     thing::routes(route);
 }

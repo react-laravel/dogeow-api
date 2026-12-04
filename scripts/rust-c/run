@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+binary=/var/www/dogeow-api-rust/current/dogeow-api
+case "${1:-}" in
+    http) exec "$binary" serve --host=127.0.0.1 --port=18000 ;;
+    reverb) exec "$binary" reverb:start --host=127.0.0.1 --port=18080 ;;
+    worker) exec "$binary" queue:work --queue=dogeow-rust ;;
+    schedule) exec "$binary" schedule:run ;;
+    *) exit 2 ;;
+esac

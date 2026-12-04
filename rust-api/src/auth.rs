@@ -15,7 +15,7 @@ mod sso;
 pub(crate) use account::{User, find_user};
 pub use browser::{api_middleware, web_routes};
 
-const USER_TYPE: &str = r"App\Models\User";
+pub(crate) const USER_TYPE: &str = r"App\Models\User";
 const SESSION_USER: &str = "auth.user_id";
 
 #[derive(Clone, Copy, db::FromRow)]

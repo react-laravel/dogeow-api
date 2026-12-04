@@ -6,6 +6,8 @@ use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::outbound::is_public;
+
 pub(super) fn routes(route: &mut Router) {
     route.get("/client-basic-info", basic);
     route.get("/client-location-info", location);
@@ -85,24 +87,4 @@ async fn fetch(ip: IpAddr) -> laravel::Result<Location> {
         return Err(laravel::Error::msg("地理位置服务返回失败状态"));
     }
     Ok(result.location)
-}
-
-fn is_public(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => !matches!(
-            ip.octets(),
-            [0 | 10 | 127 | 224..=255, ..]
-                | [100, 64..=127, ..]
-                | [169, 254, ..]
-                | [172, 16..=31, ..]
-                | [192, 168, ..]
-        ),
-        IpAddr::V6(ip) => {
-            !ip.is_unspecified()
-                && !ip.is_loopback()
-                && !ip.is_multicast()
-                && !ip.is_unique_local()
-                && !ip.is_unicast_link_local()
-        }
-    }
 }

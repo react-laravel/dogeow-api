@@ -61,3 +61,15 @@ pub fn legacy_timestamp<S: Serializer>(
         None => serializer.serialize_none(),
     }
 }
+
+pub(crate) fn pagination_windows(page: i64, last: i64) -> Vec<(i64, i64)> {
+    if last < 14 {
+        vec![(1, last)]
+    } else if page <= 7 {
+        vec![(1, 10), (last - 1, last)]
+    } else if page > last - 7 {
+        vec![(1, 2), (last - 9, last)]
+    } else {
+        vec![(1, 2), (page - 3, page + 3), (last - 1, last)]
+    }
+}

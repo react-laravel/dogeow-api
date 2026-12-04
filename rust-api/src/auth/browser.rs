@@ -24,6 +24,9 @@ pub fn configure(config: &mut Config, env: &Env) {
 
 pub fn web_routes(route: &mut Router) {
     route.get("/sanctum/csrf-cookie", async || StatusCode::NO_CONTENT);
+    route.get("/login", async || {
+        crate::api::message(StatusCode::UNAUTHORIZED, "Unauthenticated.")
+    });
 }
 
 pub fn api_middleware(group: &mut MiddlewareGroup) {

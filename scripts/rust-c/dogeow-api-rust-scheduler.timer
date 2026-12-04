@@ -1,0 +1,10 @@
+[Unit]
+Description=DogeOW Rust API scheduler
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Unit=dogeow-api-rust@schedule.service
+
+[Install]
+WantedBy=timers.target

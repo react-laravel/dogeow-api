@@ -1,0 +1,21 @@
+[Unit]
+Description=DogeOW Rust API (%i)
+After=network.target dogeow-api-redis.service postgresql@18-dogeow.service
+Wants=dogeow-api-redis.service postgresql@18-dogeow.service
+
+[Service]
+Type=exec
+User=dogeow-api
+Group=dogeow-api
+WorkingDirectory=/var/www/dogeow-api-rust/current
+EnvironmentFile=/var/www/dogeow-api/shared/.env
+EnvironmentFile=/var/www/dogeow-api-rust/runtime.env
+ExecStart=/var/www/dogeow-api-rust/run %i
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

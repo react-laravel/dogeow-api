@@ -21,8 +21,11 @@ pub fn configure(config: &mut Config, env: &Env) {
     logs::configure(config, env);
     config.set(Settings {
         rmbg_available: env
-            .get::<String>("RMBG_API_URL")
-            .is_none_or(|url| !url.trim().is_empty()),
+            .get::<bool>("DOGEOW_RMBG_LINK_AVAILABLE")
+            .unwrap_or_else(|| {
+                env.get::<String>("RMBG_API_URL")
+                    .is_none_or(|url| !url.trim().is_empty())
+            }),
     });
 }
 
