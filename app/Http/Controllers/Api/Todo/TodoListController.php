@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Api\Todo;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Todo\ReorderTodoTasksRequest;
+use App\Http\Requests\Todo\StoreTodoTaskRequest;
 use App\Http\Requests\Todo\TodoListRequest;
 use App\Http\Requests\Todo\TodoTaskRequest;
 use App\Models\Todo\TodoList;
 use Closure;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -83,11 +83,11 @@ class TodoListController extends Controller
     }
 
     /**
-     * 在列表中创建任务
+     * 在列表中创建任务(可带截止日期与优先级)
      */
-    public function storeTask(Request $request, string $id): JsonResponse
+    public function storeTask(StoreTodoTaskRequest $request, string $id): JsonResponse
     {
-        $data = $request->validate(['title' => 'required|string|max:1000']);
+        $data = $request->validated();
 
         return $this->withLockedList($id, function (TodoList $list) use ($data) {
             $maxPosition = $list->tasks()->reorder()->max('position') ?? -1;
@@ -95,15 +95,17 @@ class TodoListController extends Controller
             $task = $list->tasks()->create([
                 'title' => $data['title'],
                 'is_completed' => false,
+                'due_date' => $data['due_date'] ?? null,
+                'priority' => $data['priority'] ?? 0,
                 'position' => $maxPosition + 1,
             ]);
 
-            return response()->json($task, 201);
+            return response()->json($task->refresh(), 201);
         });
     }
 
     /**
-     * 更新任务(标题、完成状态、排序)
+     * 更新任务(标题、完成状态、截止日期、优先级、排序)
      */
     public function updateTask(TodoTaskRequest $request, string $listId, string $taskId): JsonResponse
     {
