@@ -8,8 +8,10 @@ use laravel::prelude::*;
 mod ai_translate;
 mod api;
 mod auth;
+mod book;
 mod knowledge;
 mod nav;
+mod note;
 mod todo;
 
 fn main() -> ExitCode {
@@ -20,6 +22,7 @@ fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_config(|config, env| {
             auth::configure(config, env);
+            note::configure(config, env);
             config.cors.origins = Allowed::only(env.get::<String>("FRONTEND_URL"));
             config.cors.origin_patterns = [
                 r"^https://[a-zA-Z0-9.-]+\.dogeow\.com$",
@@ -55,4 +58,6 @@ fn api_routes(route: &mut Router) {
     todo::routes(route);
     knowledge::routes(route);
     ai_translate::routes(route);
+    note::routes(route);
+    book::routes(route);
 }

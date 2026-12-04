@@ -29,6 +29,7 @@ jobs:
 
       - name: Build Linux runtime
         run: |
+          cargo test --locked --release
           cargo build --locked --release
           cd target/release
           sha256sum dogeow-api > dogeow-api.sha256

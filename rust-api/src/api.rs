@@ -32,6 +32,12 @@ pub fn invalid(field: &str, detail: &str) -> Response {
 #[serde(transparent)]
 pub struct LegacyFlag(bool);
 
+impl LegacyFlag {
+    pub fn value(&self) -> bool {
+        self.0
+    }
+}
+
 impl laravel::db::Decode for LegacyFlag {
     fn decode(row: &laravel::db::AnyRow, index: usize) -> laravel::Result<Self> {
         bool::decode(row, index)
