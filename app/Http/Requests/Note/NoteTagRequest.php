@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Note;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -19,7 +20,7 @@ class NoteTagRequest extends FormRequest
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
@@ -30,7 +31,7 @@ class NoteTagRequest extends FormRequest
                 'max:50',
                 Rule::unique('note_tags', 'name')
                     ->where('user_id', Auth::id())
-                    ->ignore($this->route('note_tag')),
+                    ->ignore($this->route('tag')),
             ],
             'color' => 'sometimes|string|regex:/^#([A-Fa-f0-9]{6})$/',
         ];

@@ -308,6 +308,19 @@ class NoteTagControllerTest extends TestCase
             ->assertJsonValidationErrors(['name']);
     }
 
+    public function test_update_allows_keeping_its_own_name(): void
+    {
+        $tag = NoteTag::factory()->create([
+            'user_id' => $this->user->id,
+            'name' => '前端',
+            'color' => '#111111',
+        ]);
+
+        $this->putJson("/api/notes/tags/{$tag->id}", ['name' => '前端', 'color' => '#222222'])
+            ->assertOk()
+            ->assertJsonPath('color', '#222222');
+    }
+
     public function test_update_allows_same_name_for_different_users(): void
     {
         // Create tags with the same name for different users
