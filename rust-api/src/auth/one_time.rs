@@ -8,17 +8,26 @@ use url::Url;
 
 struct KeyPrefix {
     redis: String,
-    cache: String,
+    php_redis: String,
+    php_cache: String,
 }
+
+const PHP_CACHE_CONNECTION: &str = "php-cache";
 
 pub(super) fn configure(config: &mut Config, env: &Env) {
     let app = config.app.name.slug().replace('-', "_");
+    let redis_prefix = env
+        .get::<String>("REDIS_PREFIX")
+        .unwrap_or_else(|| format!("{app}_database_"));
+    // Rust 自己的 CACHE_PREFIX 可能与 PHP 不同，读取 PHP 缓存时使用部署时导出的 PHP 实际值。
     config.set(KeyPrefix {
-        redis: env
-            .get("REDIS_PREFIX")
-            .unwrap_or_else(|| format!("{app}_database_")),
-        cache: env
-            .get("CACHE_PREFIX")
+        php_redis: env
+            .get("PHP_REDIS_PREFIX")
+            .unwrap_or_else(|| redis_prefix.clone()),
+        redis: redis_prefix,
+        php_cache: env
+            .get("PHP_CACHE_PREFIX")
+            .or_else(|| env.get("CACHE_PREFIX"))
             .unwrap_or_else(|| format!("{app}_cache_")),
     });
     let redis_url = env
@@ -35,6 +44,14 @@ pub(super) fn configure(config: &mut Config, env: &Env) {
                 .database(env.get("REDIS_CACHE_DB").unwrap_or(1)),
         );
     }
+    config.redis.add_connection(
+        PHP_CACHE_CONNECTION,
+        ConnectionConfig::new(redis_url.clone()).database(
+            env.get("PHP_CACHE_REDIS_DB")
+                .or_else(|| env.get("REDIS_CACHE_DB"))
+                .unwrap_or(1),
+        ),
+    );
     config.redis.add_connection(
         "sessions",
         ConnectionConfig::new(redis_url).database(env.get("REDIS_SESSION_DB").unwrap_or(2)),
@@ -97,10 +114,22 @@ pub(super) async fn take(key: &str) -> laravel::Result<Option<String>> {
 }
 
 pub(super) async fn take_php_cache(key: &str) -> laravel::Result<Option<String>> {
+    atomic_take(
+        redis::connection(PHP_CACHE_CONNECTION)?,
+        &php_cache_key(key),
+    )
+    .await
+}
+
+pub(super) fn php_cache_key(key: &str) -> String {
     let config = laravel::config();
     let prefixes = config.section::<KeyPrefix>();
-    let key = format!("{}{}{key}", prefixes.redis, prefixes.cache);
-    atomic_take(redis::connection("cache")?, &key).await
+    format!("{}{}{key}", prefixes.php_redis, prefixes.php_cache)
+}
+
+#[cfg(test)]
+pub(super) fn php_cache_connection() -> laravel::Result<redis::Connection> {
+    redis::connection(PHP_CACHE_CONNECTION)
 }
 
 async fn atomic_take(connection: redis::Connection, key: &str) -> laravel::Result<Option<String>> {

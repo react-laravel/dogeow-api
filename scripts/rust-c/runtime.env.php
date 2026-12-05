@@ -29,6 +29,10 @@ $overrides = [
     'REDIS_QUEUE_CONNECTION' => 'default',
     'REDIS_QUEUE' => 'dogeow-rust',
     'CACHE_PREFIX' => 'dogeow_rust_cache:',
+    // 切换期间 Rust 需要读取 PHP 已写入的 OAuth state，必须使用 PHP 的实际键前缀和库号。
+    'PHP_REDIS_PREFIX' => (string) config('database.redis.options.prefix', ''),
+    'PHP_CACHE_PREFIX' => (string) config('cache.prefix', ''),
+    'PHP_CACHE_REDIS_DB' => (string) (int) config('database.redis.cache.database', 1),
     'LARAVEL_STORAGE_PATH' => '/var/www/dogeow-api/shared/storage',
     'MUSIC_DIRECTORY' => '/var/www/dogeow-api/current/public/musics',
     'REVERB_HOST' => '127.0.0.1',

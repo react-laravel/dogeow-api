@@ -25,9 +25,18 @@ mv -f -- "$runtime_env" "$base/runtime.env"
 ln -sfn -- "releases/$release_sha" "$base/.next"
 mv -T -- "$base/.next" "$base/current"
 systemctl daemon-reload
-for unit in dogeow-api-rust@reverb.service dogeow-api-rust@http.service; do
+services=(dogeow-api-rust@reverb.service dogeow-api-rust@http.service dogeow-api-rust@worker.service)
+for unit in "${services[@]}"; do
     if systemctl is-failed --quiet "$unit"; then
         systemctl reset-failed "$unit"
     fi
 done
-systemctl restart dogeow-api-rust@reverb.service dogeow-api-rust@http.service
+# worker 常驻进程会一直持有旧二进制，必须随发布一起重启；定时器需要显式启用才会触发。
+systemctl enable "${services[@]}" dogeow-api-rust-scheduler.timer
+systemctl restart "${services[@]}"
+systemctl start dogeow-api-rust-scheduler.timer
+
+# 保留最近 5 个版本用于回滚，当前版本始终保留。
+current="$(basename -- "$(readlink -- "$base/current")")"
+{ ls -1t -- "$base/releases" | grep -E '^[a-f0-9]{40}$' | grep -vxF -- "$current" || true; } \
+    | tail -n +5 | while read -r old; do rm -rf -- "${base:?}/releases/$old"; done

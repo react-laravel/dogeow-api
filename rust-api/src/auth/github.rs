@@ -338,7 +338,8 @@ mod tests {
                 "GITHUB_REDIRECT_URI",
                 "http://localhost:3000/auth/github/callback",
             )
-            .with_env("CACHE_PREFIX", "oauth-fixture-cache:")
+            .with_env("CACHE_PREFIX", "oauth-rust-cache:")
+            .with_env("PHP_CACHE_PREFIX", "oauth-fixture-cache:")
             .create()
     }
 
@@ -422,8 +423,9 @@ mod tests {
         fake.assert_sent_count(5);
 
         let legacy = laravel::str::random(40);
-        let key = one_time::php_key(&format!("oauth-fixture-cache:github_oauth_state:{legacy}"));
-        let () = laravel::redis::connection("cache")
+        let key = one_time::php_cache_key(&format!("github_oauth_state:{legacy}"));
+        assert!(key.contains("oauth-fixture-cache:github_oauth_state:"));
+        let () = one_time::php_cache_connection()
             .unwrap()
             .command("SETEX")
             .arg(key)
