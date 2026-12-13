@@ -230,6 +230,37 @@ class LearningControllerTest extends TestCase
         $this->assertFalse($data[0]['is_review_word']);
     }
 
+    public function test_get_daily_words_picks_new_words_randomly_instead_of_book_order(): void
+    {
+        $user = User::factory()->create();
+        $book = $this->createBook(['total_words' => 30]);
+        $wordIds = [];
+        for ($i = 1; $i <= 30; $i++) {
+            $word = $this->createWord(['content' => sprintf('word%02d', $i)]);
+            $book->words()->attach($word->id, ['sort_order' => $i]);
+            $wordIds[] = $word->id;
+        }
+        $this->createUserSetting($user, ['current_book_id' => $book->id, 'daily_new_words' => 5]);
+
+        $firstInBookOrder = array_slice($wordIds, 0, 5);
+        $onlyBookOrder = true;
+
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $data = $this->actingAs($user)->getJson('/api/word/daily')->assertOk()->json('data');
+            $ids = array_column($data, 'id');
+
+            $this->assertCount(5, $ids);
+            $this->assertCount(5, array_unique($ids));
+            $this->assertEmpty(array_diff($ids, $wordIds));
+
+            if ($ids !== $firstInBookOrder) {
+                $onlyBookOrder = false;
+            }
+        }
+
+        $this->assertFalse($onlyBookOrder, 'New words should not always follow the book order');
+    }
+
     public function test_get_daily_words_includes_same_day_forgotten_words(): void
     {
         $user = User::factory()->create();

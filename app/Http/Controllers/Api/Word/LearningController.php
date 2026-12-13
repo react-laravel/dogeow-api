@@ -73,7 +73,7 @@ class LearningController extends Controller
             ->take($reviewCount)
             ->values();
 
-        // 2. 获取未学习的新单词（anti-join，避免全量 pluck + whereNotIn）
+        // 2. 随机获取未学习的新单词（anti-join，避免全量 pluck + whereNotIn）
         /** @var Collection<int, Word> $newWords */
         $newWords = $book->words()
             ->with('educationLevels')
@@ -89,8 +89,7 @@ class LearningController extends Controller
                 $reviewWordIds->isNotEmpty(),
                 fn ($query) => $query->whereNotIn('words.id', $reviewWordIds->all())
             )
-            ->orderBy('word_book_word.sort_order')
-            ->orderBy('words.id')
+            ->inRandomOrder()
             ->limit($dailyCount)
             ->get();
 
