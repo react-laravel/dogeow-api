@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use laravel::cache;
@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::{binary, upyun};
 
-pub(crate) const CACHE_KEY: &str = "musics:upyun:/music:v2";
+pub(crate) const CACHE_KEY: &str = "musics:upyun:/music:v3";
 pub(crate) const CACHE_TTL_SECONDS: i64 = 21600;
 
 struct Directory(PathBuf);
@@ -33,6 +33,12 @@ pub fn routes(route: &mut Router) {
 #[serde(rename_all = "camelCase")]
 struct Track {
     name: String,
+    /// 按「歌名 - 歌手」从文件名解析出的歌名
+    title: String,
+    /// 歌手，文件名里没有时为 null
+    artist: Option<String>,
+    /// 与音频同名的封面图片地址
+    cover: Option<String>,
     path: String,
     size: i64,
     extension: String,
@@ -52,15 +58,29 @@ async fn index() -> laravel::Result<Response> {
                 extension.eq_ignore_ascii_case("lrc").then_some(name)
             })
             .collect();
+        // 与音频同名的图片作为封面，如「晴天 - 周杰伦.jpg」
+        let covers: HashMap<_, _> = files
+            .iter()
+            .filter_map(|file| {
+                let (name, extension) = split_name(&file.name)?;
+                is_cover_extension(extension).then_some((name, file.name.as_str()))
+            })
+            .collect();
         Ok(files
             .iter()
             .filter_map(|file| {
                 let (name, extension) = split_name(&file.name)?;
                 let extension = extension.to_ascii_lowercase();
                 audio_mime(&extension)?;
+                let (title, artist) = parse_track_name(name);
                 Some(Track {
                     has_lyrics: lyrics.contains(name),
                     name: name.to_owned(),
+                    title,
+                    artist,
+                    cover: covers
+                        .get(name)
+                        .map(|cover| upyun::public_url(&format!("/music/{cover}"))),
                     path: upyun::public_url(&format!("/music/{}", file.name)),
                     size: file.length,
                     extension,
@@ -129,6 +149,23 @@ fn split_name(filename: &str) -> Option<(&str, &str)> {
     Some((path.file_stem()?.to_str()?, path.extension()?.to_str()?))
 }
 
+/// 按「歌名 - 歌手」解析文件名；没有「 - 」时退回第一个「-」，拆不出两段则歌手为空
+fn parse_track_name(name: &str) -> (String, Option<String>) {
+    let separator = if name.contains(" - ") { " - " } else { "-" };
+    match name.split_once(separator) {
+        Some((title, artist)) if !title.trim().is_empty() && !artist.trim().is_empty() => {
+            (title.trim().to_owned(), Some(artist.trim().to_owned()))
+        }
+        _ => (name.trim().to_owned(), None),
+    }
+}
+
+fn is_cover_extension(extension: &str) -> bool {
+    ["jpg", "jpeg", "png", "webp"]
+        .iter()
+        .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+}
+
 fn audio_mime(extension: &str) -> Option<&'static str> {
     match extension {
         "mp3" => Some("audio/mpeg"),
@@ -183,7 +220,8 @@ mod tests {
             .prevent_stray_requests();
 
         let tracks = json!([{
-            "name": "雨 + 曲", "path": "https://cdn.example.test/music/%E9%9B%A8%20%2B%20%E6%9B%B2.MP3",
+            "name": "雨 + 曲", "title": "雨 + 曲", "artist": null, "cover": null,
+            "path": "https://cdn.example.test/music/%E9%9B%A8%20%2B%20%E6%9B%B2.MP3",
             "size": 256, "extension": "mp3", "hasLyrics": true
         }]);
         app.get("/api/musics")
@@ -221,5 +259,56 @@ mod tests {
             url.path().ends_with("%2B%20%E6%9B%B2.lrc")
                 && request.has_header("authorization", &expected)
         });
+    }
+
+    #[test]
+    fn parses_title_and_artist_like_the_php_api() {
+        use super::parse_track_name;
+        assert_eq!(
+            parse_track_name("晴天 - 周杰伦"),
+            ("晴天".into(), Some("周杰伦".into()))
+        );
+        assert_eq!(
+            parse_track_name("叹云兮-鞠婧祎"),
+            ("叹云兮".into(), Some("鞠婧祎".into()))
+        );
+        assert_eq!(
+            parse_track_name("辞·九门回忆 - 等什么君(邓寓君)"),
+            ("辞·九门回忆".into(), Some("等什么君(邓寓君)".into()))
+        );
+        assert_eq!(parse_track_name("纯音乐"), ("纯音乐".into(), None));
+        assert_eq!(parse_track_name("-无名"), ("-无名".into(), None));
+    }
+
+    #[laravel::test(app = app)]
+    async fn lists_artist_and_same_name_cover(app: Application) {
+        let _fake = client::fake()
+            .with(
+                "https://v0.api.upyun.com/music-fixture/music",
+                |_: &client::Request| {
+                    client::response().json(json!({
+                        "files": [
+                            {"name": "晴天 - 周杰伦.mp3", "length": 10},
+                            {"name": "晴天 - 周杰伦.JPG", "length": 5},
+                            {"name": "纯音乐.mp3", "length": 10},
+                        ],
+                    }))
+                },
+            )
+            .prevent_stray_requests();
+
+        app.get("/api/musics").await.assert_ok().assert_exact_json(json!([
+            {
+                "name": "晴天 - 周杰伦", "title": "晴天", "artist": "周杰伦",
+                "cover": "https://cdn.example.test/music/%E6%99%B4%E5%A4%A9%20-%20%E5%91%A8%E6%9D%B0%E4%BC%A6.JPG",
+                "path": "https://cdn.example.test/music/%E6%99%B4%E5%A4%A9%20-%20%E5%91%A8%E6%9D%B0%E4%BC%A6.mp3",
+                "size": 10, "extension": "mp3", "hasLyrics": false
+            },
+            {
+                "name": "纯音乐", "title": "纯音乐", "artist": null, "cover": null,
+                "path": "https://cdn.example.test/music/%E7%BA%AF%E9%9F%B3%E4%B9%90.mp3",
+                "size": 10, "extension": "mp3", "hasLyrics": false
+            }
+        ]));
     }
 }
