@@ -82,6 +82,42 @@ class MusicControllerTest extends TestCase
             ->assertJsonPath('0.hasLyrics', true);
     }
 
+    public function test_index_parses_title_artist_and_matches_same_name_cover()
+    {
+        config()->set('services.upyun.bucket', 'bucket');
+        config()->set('services.upyun.operator', 'operator');
+        config()->set('services.upyun.password', 'password');
+
+        $this->mock(UpyunService::class, function ($mock): void {
+            $mock->shouldReceive('isConfigured')->once()->andReturn(true);
+            $mock->shouldReceive('listDirectory')->once()->with('/music')->andReturn([
+                'success' => true,
+                'files' => [
+                    ['name' => '晴天 - 周杰伦.mp3', 'type' => 'audio/mp3', 'length' => 10],
+                    ['name' => '晴天 - 周杰伦.jpg', 'type' => 'image/jpeg', 'length' => 5],
+                    ['name' => '叹云兮-鞠婧祎.mp3', 'type' => 'audio/mp3', 'length' => 10],
+                    ['name' => '叹云兮-鞠婧祎.PNG', 'type' => 'image/png', 'length' => 5],
+                    ['name' => '纯音乐.mp3', 'type' => 'audio/mp3', 'length' => 10],
+                    ['name' => '-无名.mp3', 'type' => 'audio/mp3', 'length' => 10],
+                ],
+            ]);
+            $mock->shouldReceive('buildPublicUrl')->andReturnUsing(
+                fn (string $path): string => 'https://cdn.example.com' . $path
+            );
+        });
+
+        $data = $this->getJson('/api/musics')->assertOk()->json();
+
+        $this->assertSame(['晴天', '叹云兮', '纯音乐', '-无名'], array_column($data, 'title'));
+        $this->assertSame(['周杰伦', '鞠婧祎', null, null], array_column($data, 'artist'));
+        $this->assertSame([
+            'https://cdn.example.com/music/' . rawurlencode('晴天 - 周杰伦.jpg'),
+            'https://cdn.example.com/music/' . rawurlencode('叹云兮-鞠婧祎.PNG'),
+            null,
+            null,
+        ], array_column($data, 'cover'));
+    }
+
     public function test_index_returns_server_error_when_upyun_listing_fails()
     {
         config()->set('services.upyun.bucket', 'bucket');

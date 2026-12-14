@@ -16,7 +16,7 @@ class DashboardCacheRegistry
                 'id' => self::MUSIC_UPYUN_LIST,
                 'name' => '音乐列表缓存',
                 'description' => '用于 /api/musics，避免每次请求都访问又拍云目录接口',
-                'cache_key' => 'musics:upyun:/music:v2',
+                'cache_key' => 'musics:upyun:/music:v3',
                 'ttl_seconds' => 21600,
             ],
         ];

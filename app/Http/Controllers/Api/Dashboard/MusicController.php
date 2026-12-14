@@ -13,6 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class MusicController extends Controller
 {
+    private const COVER_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+
     public function __construct(private readonly ?UpyunService $upyunService = null) {}
 
     /**
@@ -27,7 +29,7 @@ class MusicController extends Controller
         }
 
         $cacheItem = DashboardCacheRegistry::find(DashboardCacheRegistry::MUSIC_UPYUN_LIST);
-        $cacheKey = (string) ($cacheItem['cache_key'] ?? 'musics:upyun:/music:v2');
+        $cacheKey = (string) ($cacheItem['cache_key'] ?? 'musics:upyun:/music:v3');
         $ttlSeconds = (int) ($cacheItem['ttl_seconds'] ?? 21600);
 
         $musicList = Cache::remember($cacheKey, now()->addSeconds($ttlSeconds), function () use ($upyunService) {
@@ -45,17 +47,38 @@ class MusicController extends Controller
                 ->map(fn (array $file): string => (string) pathinfo($file['name'], PATHINFO_FILENAME))
                 ->all();
 
+            // 与音频同名的图片作为封面，如「晴天 - 周杰伦.jpg」
+            $coverFilenames = $files
+                ->filter(function (array $file) {
+                    return in_array(
+                        strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)),
+                        self::COVER_EXTENSIONS,
+                        true
+                    );
+                })
+                ->mapWithKeys(fn (array $file): array => [
+                    (string) pathinfo($file['name'], PATHINFO_FILENAME) => (string) $file['name'],
+                ])
+                ->all();
+
             return $files
                 ->filter(function (array $file) {
                     return $this->isSupportedAudioExtension($file['name']);
                 })
-                ->map(function (array $file) use ($upyunService, $lyricBasenames) {
+                ->map(function (array $file) use ($upyunService, $lyricBasenames, $coverFilenames) {
                     $filename = (string) $file['name'];
                     $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
                     $basename = (string) pathinfo($filename, PATHINFO_FILENAME);
+                    [$title, $artist] = $this->parseTrackName($basename);
+                    $coverFilename = $coverFilenames[$basename] ?? null;
 
                     return [
                         'name' => $basename,
+                        'title' => $title,
+                        'artist' => $artist,
+                        'cover' => $coverFilename !== null
+                            ? $upyunService->buildPublicUrl('/music/' . rawurlencode($coverFilename))
+                            : null,
                         'path' => $upyunService->buildPublicUrl('/music/' . rawurlencode($filename)),
                         'size' => (int) $file['length'],
                         'extension' => $extension,
@@ -203,6 +226,23 @@ class MusicController extends Controller
         ];
 
         return $mimeTypes[$extension] ?? $defaultType;
+    }
+
+    /**
+     * 按「歌名 - 歌手」解析文件名；没有「 - 」时退回第一个「-」，都没有则歌手为空
+     *
+     * @return array{0: string, 1: string|null}
+     */
+    private function parseTrackName(string $basename): array
+    {
+        $separator = str_contains($basename, ' - ') ? ' - ' : '-';
+        $parts = explode($separator, $basename, 2);
+
+        if (count($parts) < 2 || trim($parts[0]) === '' || trim($parts[1]) === '') {
+            return [trim($basename), null];
+        }
+
+        return [trim($parts[0]), trim($parts[1])];
     }
 
     private function isSupportedAudioExtension(string $filename): bool

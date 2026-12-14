@@ -29,7 +29,7 @@ class CacheControllerTest extends TestCase
         $response->assertOk();
         $response->assertJsonFragment([
             'id' => DashboardCacheRegistry::MUSIC_UPYUN_LIST,
-            'cache_key' => 'musics:upyun:/music:v2',
+            'cache_key' => 'musics:upyun:/music:v3',
         ]);
     }
 
@@ -38,7 +38,7 @@ class CacheControllerTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true]);
         Sanctum::actingAs($admin);
 
-        Cache::put('musics:upyun:/music:v2', ['demo' => true], now()->addHour());
+        Cache::put('musics:upyun:/music:v3', ['demo' => true], now()->addHour());
 
         $response = $this->deleteJson('/api/cache/' . DashboardCacheRegistry::MUSIC_UPYUN_LIST);
 
@@ -46,7 +46,7 @@ class CacheControllerTest extends TestCase
             ->assertJsonPath('id', DashboardCacheRegistry::MUSIC_UPYUN_LIST)
             ->assertJsonPath('had_value', true);
 
-        $this->assertFalse(Cache::has('musics:upyun:/music:v2'));
+        $this->assertFalse(Cache::has('musics:upyun:/music:v3'));
     }
 
     public function test_non_admin_cannot_manage_dashboard_cache(): void
