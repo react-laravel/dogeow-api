@@ -1,6 +1,6 @@
 # DogeOW 主API发布到新服务器C
 
-当前发布目标为C（120.26.21.64），仅新增主API所需运行依赖，不安装Codex或模型；Octane按1个worker、1个task worker减少内存。使用GitHub托管的ubuntu-24.04临时构建节点，再通过专用受限SSH账号上传运行包，构建与发布均不依赖A。旧Deployer localhost入口已退出；不要再从A执行旧的deploy或rollback命令。
+当前发布目标为C（地址见仓库Secret C_API_DEPLOY_HOST，不写入仓库），仅新增主API所需运行依赖，不安装Codex或模型；Octane按1个worker、1个task worker减少内存。使用GitHub托管的ubuntu-24.04临时构建节点，再通过专用受限SSH账号上传运行包，构建与发布均不依赖A。旧Deployer localhost入口已退出；不要再从A执行旧的deploy或rollback命令。
 
 首次启用由管理员完成以下受限权限配置与验收；源码发布只使用本仓库专用密钥及明确列出的三项服务重启权限。
 
@@ -13,6 +13,7 @@ checkout及PHP安装Action固定为其官方主仓完整commit SHA；在临时Ub
 GitHub加密Secrets：
 - C_API_DEPLOY_SSH_KEY：本API专用SSH私钥，不复用其他站点密钥。
 - C_API_DEPLOY_KNOWN_HOSTS：经管理员核验的C主机公钥。
+- C_API_DEPLOY_HOST：C的源站地址。站点走CDN，源站地址不得出现在公开仓库中。
 
 构建归档及SSH临时文件在任务结束时清理。运行.env、数据库口令、APP_KEY、VAPID和SSO凭据只保留在C的受保护文件中，不进入仓库或运行包。
 

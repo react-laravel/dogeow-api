@@ -62,6 +62,7 @@ jobs:
         env:
           C_API_DEPLOY_SSH_KEY: ${{ secrets.C_API_DEPLOY_SSH_KEY }}
           C_API_DEPLOY_KNOWN_HOSTS: ${{ secrets.C_API_DEPLOY_KNOWN_HOSTS }}
+          C_API_DEPLOY_HOST: ${{ secrets.C_API_DEPLOY_HOST }}
           VALIDATE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.validate_only == true }}
         run: |
           bash scripts/deploy-api-to-c.sh "$RUNNER_TEMP/dogeow-api-$GITHUB_SHA.tar.gz" "$GITHUB_SHA"

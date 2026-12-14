@@ -5,7 +5,7 @@ umask 077
 runtime_archive="${1:?runtime archive required}"
 runtime_sha="${2:?commit SHA required}"
 [[ "$runtime_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid commit SHA" >&2; exit 2; }
-[[ -n "${C_API_DEPLOY_SSH_KEY:-}" && -n "${C_API_DEPLOY_KNOWN_HOSTS:-}" ]] || {
+[[ -n "${C_API_DEPLOY_SSH_KEY:-}" && -n "${C_API_DEPLOY_KNOWN_HOSTS:-}" && -n "${C_API_DEPLOY_HOST:-}" ]] || {
   echo "C API deployment secrets are missing." >&2
   exit 2
 }
@@ -27,7 +27,7 @@ api_ssh_options=(
   -o ServerAliveCountMax=3
   -i "$api_ssh_dir/id"
 )
-api_ssh_target="dogeow-api-deploy@120.26.21.64"
+api_ssh_target="dogeow-api-deploy@${C_API_DEPLOY_HOST}"
 
 if [[ "${VALIDATE_ONLY:-false}" == true ]]; then
   ssh "${api_ssh_options[@]}" "$api_ssh_target" "validate $runtime_sha"
